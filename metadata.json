@@ -1,0 +1,6 @@
+{
+  "name": "Maps Lead Miner & UAU Landing Page Builder",
+  "description": "Sistema profissional de busca e mineração de leads no Google Maps com filtro por categoria/cidade, deduplicação garantida, exportação CSV, auditoria PageSpeed/Core Web Vitals e gerador de 3 landing pages de altíssima conversão (UAU!) com inteligência artificial.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
