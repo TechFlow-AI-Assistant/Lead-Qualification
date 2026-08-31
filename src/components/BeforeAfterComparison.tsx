@@ -202,11 +202,7 @@ export const BeforeAfterComparison: React.FC<BeforeAfterComparisonProps> = ({
               </div>
               <LivePageRenderer
                 model={model}
-                businessName={lead.title}
-                phone={lead.phone}
-                city={lead.city}
-                rating={lead.rating}
-                reviewCount={lead.reviewCount}
+                lead={lead}
               />
             </div>
           </div>
@@ -254,12 +250,8 @@ export const BeforeAfterComparison: React.FC<BeforeAfterComparisonProps> = ({
             >
               <div className="min-w-[700px] w-full">
                 <LivePageRenderer
-                  model={model}
-                  businessName={lead.title}
-                  phone={lead.phone}
-                  city={lead.city}
-                  rating={lead.rating}
-                  reviewCount={lead.reviewCount}
+                model={model}
+                lead={lead}
                 />
               </div>
               <div className="absolute top-4 left-4 bg-emerald-900/90 text-emerald-200 border border-emerald-500/40 px-3 py-1.5 rounded-xl text-xs font-bold backdrop-blur-md z-20">

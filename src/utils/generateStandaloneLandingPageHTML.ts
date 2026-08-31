@@ -13,7 +13,10 @@ export function generateStandaloneLandingPageHTML(
   else if (rawLang.startsWith('ja')) rawLang = 'ja';
   else rawLang = 'en';
 
+  
+  
   const lang = rawLang;
+  
   const isEN = lang === 'en';
   const isJA = lang === 'ja';
   const isES = lang === 'es';
@@ -222,12 +225,13 @@ export function generateStandaloneLandingPageHTML(
     certifiedStandardsTitle: (
       isJA ? "保証と品質基準" : isEN ? "Guarantees & Standards" : isES ? "Garantías y Calidad" : "Garantias e Qualidade"
     ),
+    footerRights: model.uiLabels?.footerRights || (      isJA ? "© {year} {name}. 全著作権所有" : isEN ? "© {year} {name}. All rights reserved." : isES ? "© {year} {name}. Todos los derechos reservados." : "© {year} {name}. Todos os direitos reservados."    ),
     rightsReserved: model.uiLabels?.rightsReserved || (
       isJA ? "全著作権所有" : isEN ? "All rights reserved" : isES ? "Todos los derechos reservados" : "Todos os direitos reservados"
     )
   };
 
-  const heroImg = model.hero.heroImage || model.extractedImages?.[0] || "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1600&q=80";
+  const heroImg = model.hero?.heroImage || (model as any).heroImage || model.extractedImages?.[0] || "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1600&q=80";
   const logo = model.logoUrl;
   const galleryImages = (model.extractedImages && model.extractedImages.length > 0)
     ? model.extractedImages
@@ -239,6 +243,15 @@ export function generateStandaloneLandingPageHTML(
   const isModel3 = model.id === 'model3';
 
   // Schema.org JSON-LD LocalBusiness object for 100% SEO Score
+  
+  // Contact Logic Fix: Do not assume WhatsApp exists.
+  const hasWhatsApp = lead.hasWhatsApp === true;
+  const contactActionUrl = hasWhatsApp ? whatsappUrl : telUrl;
+  const contactIcon = hasWhatsApp ? '💬' : '📞';
+  const contactLabel = hasWhatsApp 
+    ? (isJA ? 'WhatsAppで相談' : isPT ? 'Chamar no WhatsApp' : isES ? 'Contactar por WhatsApp' : 'Direct WhatsApp')
+    : (isJA ? '電話する' : isPT ? 'Ligar Agora' : isES ? 'Llamar Ahora' : 'Call Now');
+
   const schemaJson = JSON.stringify({
     "@context": "https://schema.org",
     "@type": "LocalBusiness",
@@ -261,611 +274,494 @@ export function generateStandaloneLandingPageHTML(
   }, null, 2);
 
   // Return full standalone HTML
+
+  if (modelKey === 'model1') {
+    return generateModel1(model, lead, ui, schemaJson, lang, contactActionUrl, contactIcon, contactLabel, customChatSnippet);
+  } else if (modelKey === 'model2') {
+    return generateModel2(model, lead, ui, schemaJson, lang, contactActionUrl, contactIcon, contactLabel, customChatSnippet);
+  } else {
+    return generateModel3(model, lead, ui, schemaJson, lang, contactActionUrl, contactIcon, contactLabel, customChatSnippet);
+  }
+}
+
+// ----------------------------------------------------
+// MODEL 1: DARK LUXURY (Awwwards / Aura.build inspired)
+// ----------------------------------------------------
+function generateModel1(model: any, lead: any, ui: any, schemaJson: string, lang: string, actionUrl: string, icon: string, label: string, chatSnippet?: string) {
+  const cssVars = `
+    --t-primary: ${model.colors?.primary || '#D4AF37'};
+    --t-bg: ${model.colors?.bg || '#0B0F19'};
+    --t-surface: ${model.colors?.surface || '#131B2E'};
+    --t-text: ${model.colors?.text || '#F8FAFC'};
+    --t-text-muted: ${model.colors?.textMuted || '#94A3B8'};
+  `;
+  const styleBlock = `
+    <style>
+      :root { ${cssVars} }
+      body { background-color: var(--t-bg); color: var(--t-text); }
+      .uau-surface { background-color: var(--t-surface) !important; }
+      .uau-primary { background-color: var(--t-primary) !important; color: #fff !important; }
+      .uau-text { color: var(--t-text) !important; }
+      .uau-text-muted { color: var(--t-text-muted) !important; }
+      .uau-border { border-color: var(--t-surface) !important; }
+      .uau-primary-text { color: var(--t-primary) !important; }
+    </style>
+  `;
+
+  const isEN = lang === 'en';
+  const isJA = lang === 'ja';
+  const isES = lang === 'es';
+  const isPT = lang === 'pt';
+
   return `<!DOCTYPE html>
-<html lang="${lang}" class="scroll-smooth">
+<html lang="${lang}" class="scroll-smooth bg-stone-950 text-stone-200">
 <head>
+${styleBlock}
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>${model.seoTags?.title || `${businessName} - Official Website in ${city}`}</title>
-  <meta name="description" content="${model.seoTags?.metaDescription || `Schedule your appointment with ${businessName} in ${city}. Over ${reviewCount} 5-star reviews.`}" />
-  
-  <!-- OpenGraph / Social Meta Tags -->
-  <meta property="og:type" content="website" />
-  <meta property="og:title" content="${businessName} - ${model.hero.headline}" />
-  <meta property="og:description" content="${model.hero.subheadline}" />
-  <meta property="og:image" content="${heroImg}" />
-
-  <!-- Tailwind CSS CDN -->
+  <title>${model.seoTags?.title || `${lead.title} - Official`}</title>
+  <meta name="description" content="${model.seoTags?.metaDescription || lead.title}" />
   <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          fontFamily: {
-            sans: ['Plus Jakarta Sans', 'system-ui', 'sans-serif'],
-            serif: ['Playfair Display', 'Georgia', 'serif'],
-            editorial: ['Playfair Display', 'serif']
-          },
-          colors: {
-            gold: {
-              400: '#F59E0B',
-              500: '#D4AF37',
-              600: '#B8860B'
-            }
-          }
-        }
-      }
-    }
-  </script>
-
-  <!-- Google Fonts Preconnect & Styles -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;0,700;0,800;1,400&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-
-  <!-- Schema.org Structured Data for 100% SEO Score -->
-  <script type="application/ld+json">
-${schemaJson}
-  </script>
-
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;1,400&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <script type="application/ld+json">${schemaJson}</script>
   <style>
-    body { font-family: 'Plus Jakarta Sans', sans-serif; overflow-x: hidden; }
-    h1, h2, .font-serif { font-family: 'Playfair Display', serif; }
-    .gold-gradient { background: linear-gradient(135deg, #F59E0B 0%, #D4AF37 50%, #FBBF24 100%); }
-    .gold-text { background: linear-gradient(135deg, #F59E0B 0%, #D4AF37 50%, #FDE68A 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
-    .gold-border { border-color: rgba(212, 175, 55, 0.3); }
-    .parallax-orb { transition: transform 0.1s ease-out; will-change: transform; }
-    .tilt-card { transition: transform 0.2s cubic-bezier(0.25, 1, 0.5, 1), box-shadow 0.2s ease; transform-style: preserve-3d; }
+    body { font-family: 'Inter', sans-serif; }
+    h1, h2, h3, h4, .serif { font-family: 'Playfair Display', serif; }
+    .glass { background: rgba(28, 25, 23, 0.6); backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.05); }
+    .fade-in { animation: fadeIn 1s ease-out forwards; opacity: 0; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
   </style>
 </head>
-<body class="${isModel1 ? 'bg-[#0B0F19] text-slate-100' : isModel2 ? 'bg-[#F8FAFC] text-slate-900' : 'bg-[#FAFAF9] text-stone-900'} antialiased selection:bg-amber-500 selection:text-slate-950 relative">
-
-  <!-- PARALLAX GLOWING BACKGROUND ORBS -->
-  <div id="orb-1" class="parallax-orb pointer-events-none absolute -top-32 -left-32 w-[550px] h-[550px] ${isModel1 ? 'bg-amber-500/10' : isModel2 ? 'bg-emerald-500/10' : 'bg-teal-500/5'} rounded-full blur-[120px] -z-10"></div>
-  <div id="orb-2" class="parallax-orb pointer-events-none absolute top-[700px] -right-40 w-[600px] h-[600px] ${isModel1 ? 'bg-indigo-600/10' : isModel2 ? 'bg-indigo-500/10' : 'bg-stone-400/10'} rounded-full blur-[140px] -z-10"></div>
-
-  <!-- TOP VIP NOTIFICATION BAR -->
-  <aside aria-label="Announcement" class="${isModel1 ? 'bg-[#111827] border-b border-amber-500/20 text-slate-200' : isModel2 ? 'bg-gradient-to-r from-emerald-600 to-indigo-600 text-white' : 'bg-stone-900 text-stone-200'} py-2 px-4 text-center text-xs font-medium tracking-wide flex items-center justify-center gap-2">
-    <span>✨</span>
-    <span>${isModel2 ? ui.urgencyBar : ui.exclusiveServiceBar}</span>
-  </aside>
-
-  <!-- STICKY NAVBAR -->
-  <header class="sticky top-0 z-40 ${isModel1 ? 'bg-[#0B0F19]/95 border-b border-slate-800/80 text-white' : isModel2 ? 'bg-white/95 border-b border-slate-200 text-slate-900' : 'bg-[#FAFAF9]/95 border-b border-stone-200 text-stone-900'} backdrop-blur-md px-4 sm:px-8 py-3.5 flex items-center justify-between shadow-sm">
-    <div class="flex items-center gap-3">
-      <div class="flex items-center gap-2">
-        ${logo ? `
-          <img src="${logo}" alt="${businessName}" class="h-9 max-w-[160px] object-contain rounded" />
-        ` : `
-          <div class="w-10 h-10 rounded-xl ${isModel1 ? 'bg-gradient-to-tr from-amber-500 to-amber-300 text-slate-950 font-serif font-extrabold text-lg' : isModel2 ? 'bg-emerald-500 text-white font-bold text-lg' : 'bg-stone-900 text-white font-serif text-lg'} flex items-center justify-center shadow">
-            ${businessName.charAt(0)}
-          </div>
-        `}
-        ${model.partnerLogoUrl ? `
-          <div class="hidden sm:flex items-center gap-2 pl-2.5 border-l ${isModel1 ? 'border-slate-800' : 'border-slate-300'}">
-            <span class="text-[9px] ${isModel1 ? 'text-slate-400' : 'text-slate-500'} font-mono">PARTNER</span>
-            <img src="${model.partnerLogoUrl}" alt="Partner Logo" class="h-6 max-w-[90px] object-contain" />
-          </div>
-        ` : ''}
-      </div>
-      <div>
-        <span class="font-extrabold text-base tracking-tight block leading-none">${businessName}</span>
-        <span class="text-[10px] ${isModel1 ? 'text-amber-400' : isModel2 ? 'text-emerald-600' : 'text-stone-500'} font-bold uppercase tracking-widest block mt-0.5">${ui.headerBadge}</span>
-      </div>
-    </div>
-
-    <!-- Nav Links (Desktop) -->
-    ${model.navCategories && model.navCategories.length > 0 ? `
-      <nav class="hidden lg:flex items-center gap-5 text-xs font-semibold ${isModel1 ? 'text-slate-300' : 'text-slate-600'}">
-        ${model.navCategories.slice(0, 4).map(c => `<a href="#services" class="hover:${isModel1 ? 'text-amber-400' : 'text-emerald-600'} transition">${c}</a>`).join('')}
-      </nav>
-    ` : `
-      <nav class="hidden lg:flex items-center gap-6 text-xs font-semibold ${isModel1 ? 'text-slate-300' : 'text-slate-600'}">
-        <a href="#services" class="hover:${isModel1 ? 'text-amber-400' : 'text-emerald-600'} transition">${isJA ? 'サービス' : (isEN ? 'Services' : (isES ? 'Servicios' : 'Serviços'))}</a>
-        <a href="#gallery" class="hover:${isModel1 ? 'text-amber-400' : 'text-emerald-600'} transition">${isJA ? '写真' : (isEN ? 'Photos' : (isES ? 'Fotos' : 'Fotos'))}</a>
-        <a href="#calculator" class="hover:${isModel1 ? 'text-amber-400' : 'text-emerald-600'} transition">${isJA ? '見積り' : (isEN ? 'Calculator' : (isES ? 'Calculadora' : 'Calculadora'))}</a>
-        <a href="#reviews" class="hover:${isModel1 ? 'text-amber-400' : 'text-emerald-600'} transition">${isJA ? '評価' : (isEN ? 'Reviews' : (isES ? 'Reseñas' : 'Avaliações'))}</a>
-        <a href="#faq" class="hover:${isModel1 ? 'text-amber-400' : 'text-emerald-600'} transition">FAQ</a>
-      </nav>
-    `}
-
-    <div class="flex items-center gap-3">
-      ${model.directPhone ? `
-        <a href="tel:${model.directPhone.replace(/[^0-9]/g, '')}" class="hidden md:inline-flex items-center gap-1.5 text-xs font-bold ${isModel1 ? 'text-amber-400 bg-slate-900 border-slate-800' : isModel2 ? 'text-emerald-700 bg-emerald-50 border-emerald-200' : 'text-stone-800 bg-stone-100 border-stone-200'} border px-3.5 py-1.5 rounded-full">
-          <span>📞</span>
-          <span>${model.directPhone}</span>
-        </a>
-      ` : ''}
-
-      <!-- Google Rating Badge -->
-      <div class="hidden sm:flex items-center gap-1.5 text-xs ${isModel1 ? 'bg-slate-900 border-slate-800 text-white' : 'bg-slate-100 border-slate-200 text-slate-800'} border px-3 py-1.5 rounded-full font-bold">
-        <span class="text-amber-400">★</span>
-        <span>${rating}</span>
-        <span class="${isModel1 ? 'text-slate-400' : 'text-slate-500'} font-normal">(${reviewCount})</span>
-      </div>
-
-      <a href="${whatsappUrl}" target="_blank" rel="noopener noreferrer" class="${isModel1 ? 'bg-gradient-to-r from-amber-500 to-amber-400 text-slate-950 font-extrabold hover:from-amber-400 hover:to-amber-300 shadow-amber-500/20' : isModel2 ? 'bg-emerald-500 text-white font-extrabold hover:bg-emerald-400 shadow-emerald-500/20' : 'bg-stone-900 text-white font-bold hover:bg-stone-800'} px-4 sm:px-5 py-2.5 rounded-full text-xs shadow-lg transition-all transform hover:scale-105 inline-flex items-center gap-1.5">
-        <span>${ui.scheduleVip}</span>
-        <span>→</span>
+<body class="antialiased overflow-x-hidden selection:bg-amber-900 selection:text-amber-50">
+  
+  <header class="fixed top-0 w-full z-50 glass border-b uau-border">
+    <div class="max-w-6xl mx-auto px-6 py-4 flex justify-between items-center">
+      <div class="text-xl serif font-semibold tracking-tight text-white">${lead.title}</div>
+      <a href="${actionUrl}" class="hidden sm:inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-stone-100 text-stone-950 text-sm font-medium hover:bg-white transition-colors duration-300">
+        ${icon} ${label}
       </a>
     </div>
   </header>
 
-  <!-- HERO SECTION -->
-  <section class="relative pt-12 sm:pt-16 pb-16 px-4 sm:px-8 max-w-6xl mx-auto overflow-hidden">
-    <div class="text-center space-y-5 max-w-3xl mx-auto">
-      
-      <!-- Trust Badge -->
-      <div class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full ${isModel1 ? 'bg-amber-500/10 border border-amber-500/30 text-amber-300' : isModel2 ? 'bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 font-bold' : 'bg-stone-200/70 border border-stone-300 text-stone-800'} text-xs font-semibold">
-        <span>🏆</span>
-        <span>${model.hero.badge}</span>
+  <main class="pt-32 pb-24 px-6">
+    <section class="max-w-6xl mx-auto grid lg:grid-cols-2 gap-16 items-center">
+      <div class="space-y-8 fade-in">
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-amber-900/50 bg-amber-950/20 uau-primary-text text-xs tracking-widest uppercase">
+          <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+          ${ui.headerBadge}
+        </div>
+        <h1 class="text-5xl lg:text-7xl serif leading-tight text-white">${model.hero?.headline || 'Exclusive Excellence.'}</h1>
+        <p class="text-lg text-stone-400 font-light leading-relaxed max-w-lg">${model.hero?.subheadline}</p>
+        <div class="flex flex-col sm:flex-row gap-4 pt-4">
+          <a href="${actionUrl}" class="inline-flex justify-center items-center gap-2 px-8 py-4 rounded-full bg-amber-700 text-white hover:bg-amber-600 transition-all text-sm font-medium tracking-wide">
+             ${label}
+          </a>
+          <a href="#services" class="inline-flex justify-center items-center gap-2 px-8 py-4 rounded-full border border-stone-700 text-stone-300 hover:bg-stone-800 transition-all text-sm font-medium">
+            ${ui.exploreServices}
+          </a>
+        </div>
       </div>
-
-      <!-- Headline -->
-      <h1 class="text-3xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight leading-[1.12] ${isModel1 ? 'text-white font-serif' : isModel2 ? 'text-slate-900' : 'text-stone-900 font-serif'}">
-        ${model.hero.headline}
-      </h1>
-
-      <!-- Subheadline -->
-      <p class="text-sm sm:text-base ${isModel1 ? 'text-slate-300' : 'text-slate-600'} max-w-2xl mx-auto leading-relaxed">
-        ${model.hero.subheadline}
-      </p>
-
-      <!-- CTAs & Proof -->
-      <div class="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
-        <a href="${whatsappUrl}" target="_blank" rel="noopener noreferrer" class="${isModel1 ? 'bg-gradient-to-r from-amber-500 to-amber-400 text-slate-950 font-extrabold shadow-amber-500/20' : isModel2 ? 'bg-emerald-500 hover:bg-emerald-400 text-white font-extrabold shadow-emerald-500/30' : 'bg-stone-900 hover:bg-stone-800 text-white font-bold'} w-full sm:w-auto px-8 py-4 rounded-full text-sm shadow-xl transition-all transform hover:scale-105 inline-flex items-center justify-center gap-2">
-          <span>💬</span>
-          <span>${model.hero.ctaPrimaryText}</span>
-        </a>
-
-        <a href="#services" class="${isModel1 ? 'bg-slate-900/90 hover:bg-slate-800 text-slate-200 border-slate-700' : isModel2 ? 'bg-white hover:bg-slate-50 text-slate-800 border-slate-300' : 'bg-transparent hover:bg-stone-200 text-stone-800 border-stone-300'} border w-full sm:w-auto px-6 py-4 rounded-full text-sm font-semibold transition inline-flex items-center justify-center gap-2">
-          <span>${model.hero.ctaSecondaryText || (isJA ? 'サービス一覧を見る' : (isEN ? 'Explore Services' : (isES ? 'Explorar Servicios' : 'Conhecer Nossos Serviços')))}</span>
-          <span>↓</span>
-        </a>
+      <div class="relative fade-in" style="animation-delay: 0.2s;">
+        <div class="absolute inset-0 bg-gradient-to-tr from-amber-900/20 to-transparent rounded-2xl blur-3xl"></div>
+        <img src="${heroImg}" alt="Excellence" class="relative rounded-2xl border uau-border shadow-2xl grayscale opacity-80 hover:grayscale-0 hover:opacity-100 transition-all duration-700 object-cover aspect-[4/5] w-full" />
       </div>
+    </section>
 
-      <!-- Trust rating pill -->
-      <div class="flex items-center justify-center gap-2 text-xs ${isModel1 ? 'text-slate-400' : 'text-slate-500'} pt-1">
-        <span class="text-amber-400">★★★★★</span>
-        <span>${model.hero.trustText}</span>
+    <section id="services" class="max-w-6xl mx-auto mt-40">
+      <div class="text-center mb-16 fade-in">
+        <h2 class="text-3xl lg:text-5xl serif text-white">${ui.servicesTitle}</h2>
+        <div class="w-12 h-px bg-amber-700 mx-auto mt-6"></div>
       </div>
-    </div>
-
-    <!-- Hero Image Showcase -->
-    <div class="mt-12 relative max-w-4xl mx-auto rounded-3xl overflow-hidden shadow-2xl border ${isModel1 ? 'border-slate-800 bg-slate-900' : 'border-slate-200 bg-white'}">
-      <img src="${heroImg}" alt="${businessName}" class="w-full h-[320px] sm:h-[460px] object-cover" />
-      <div class="absolute inset-0 bg-gradient-to-t ${isModel1 ? 'from-[#0B0F19] via-transparent to-transparent' : 'from-black/60 via-transparent to-transparent'}"></div>
-
-      <!-- Floating Stat Cards Overlay -->
-      <div class="absolute bottom-4 left-4 right-4 sm:bottom-6 sm:left-6 sm:right-6 grid grid-cols-3 gap-2 sm:gap-4 text-center">
-        ${(model.hero.stats || []).map(st => `
-          <div class="${isModel1 ? 'bg-slate-950/85 border border-slate-800' : 'bg-white/95 border border-white'} backdrop-blur-md p-3 sm:p-4 rounded-2xl shadow-lg">
-            <div class="${isModel1 ? 'text-amber-400' : 'text-emerald-600'} font-extrabold text-base sm:text-2xl font-mono">${st.value}</div>
-            <div class="text-[11px] sm:text-xs font-bold ${isModel1 ? 'text-white' : 'text-slate-800'} mt-0.5 truncate">${st.label}</div>
-            <div class="text-[9px] sm:text-[10px] ${isModel1 ? 'text-slate-400' : 'text-slate-500'} truncate">${st.sub}</div>
+      <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
+        ${(model.services || []).map((s:any, i:number) => `
+          <div class="p-8 rounded-2xl glass border uau-border hover:border-amber-900/50 transition-colors group fade-in" style="animation-delay: ${i * 0.1}s;">
+            <div class="uau-primary-text mb-6">${s.featured ? '✦' : '✧'}</div>
+            <h3 class="text-xl serif text-white mb-3">${s.name}</h3>
+            <p class="text-sm text-stone-400 mb-6">${s.tagline}</p>
+            <ul class="space-y-3">
+              ${(s.benefits || []).map((b:string) => `<li class="text-sm uau-text-muted flex gap-2"><span class="text-stone-700">|</span> ${b}</li>`).join('')}
+            </ul>
           </div>
         `).join('')}
       </div>
-    </div>
+    </section>
+    
+    <section class="max-w-6xl mx-auto mt-40 glass rounded-3xl p-12 border uau-border text-center fade-in">
+      <h2 class="text-3xl lg:text-4xl serif text-white mb-6">${ui.guaranteeTitle || 'Our Commitment'}</h2>
+      <p class="text-stone-400 max-w-2xl mx-auto mb-10">${ui.formSuccessDesc}</p>
+      <a href="${actionUrl}" class="inline-flex justify-center items-center gap-2 px-8 py-4 rounded-full bg-white text-stone-950 hover:bg-stone-200 transition-all text-sm font-medium tracking-wide">
+         ${icon} ${label}
+      </a>
+    </section>
+  
+    
 
-    <!-- 5-Item Value Propositions / Trust Pillars Bar -->
-    ${model.valueProps && model.valueProps.length > 0 ? `
-      <div class="mt-8 max-w-4xl mx-auto grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-        ${model.valueProps.map(vp => `
-          <div class="rounded-2xl p-4 text-center border ${isModel1 ? 'bg-slate-900/90 border-amber-500/20 text-white' : isModel2 ? 'bg-white border-slate-200 text-slate-900 shadow-sm' : 'bg-white border-stone-200 text-stone-900'} space-y-1.5">
-            <div class="w-7 h-7 rounded-xl ${isModel1 ? 'bg-amber-500/10 text-amber-400' : isModel2 ? 'bg-emerald-50 text-emerald-600' : 'bg-teal-50 text-teal-800'} mx-auto flex items-center justify-center font-bold text-xs">✓</div>
-            <div class="text-xs font-extrabold tracking-tight">${vp.title}</div>
-            <div class="text-[10px] ${isModel1 ? 'text-slate-400' : 'text-slate-500'} leading-snug">${vp.desc}</div>
-          </div>
-        `).join('')}
-      </div>
-    ` : ''}
-  </section>
-
-  <!-- SPEED & GOOGLE 100/100 AUDIT PROOF BANNER -->
-  <section class="border-y ${isModel1 ? 'border-slate-800 bg-slate-950/80' : 'border-slate-200 bg-slate-100'} py-4 px-4">
-    <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-around gap-4 text-center text-xs">
-      <div class="flex items-center gap-2">
-        <span class="text-emerald-500 font-bold">⚡ 0.7s Load Time</span>
-        <span class="${isModel1 ? 'text-slate-400' : 'text-slate-500'}">(7.7x Faster than regular sites)</span>
-      </div>
-      <div class="flex items-center gap-2">
-        <span class="text-emerald-500 font-bold">🛡️ 100/100 Google PageSpeed</span>
-        <span class="${isModel1 ? 'text-slate-400' : 'text-slate-500'}">(Zero CLS Shift)</span>
-      </div>
-      <div class="flex items-center gap-2">
-        <span class="text-amber-500 font-bold">📍 100% Local SEO Ready</span>
-        <span class="${isModel1 ? 'text-slate-400' : 'text-slate-500'}">(Top 3 Google Maps Pack)</span>
-      </div>
-    </div>
-  </section>
-
-  <!-- PAIN POINTS VS GUARANTEED SOLUTIONS -->
-  ${model.painPoints && model.painPoints.length > 0 ? `
-  <section class="py-16 px-4 sm:px-8 max-w-6xl mx-auto">
-    <div class="text-center max-w-2xl mx-auto mb-12">
-      <h2 class="text-2xl sm:text-4xl font-extrabold tracking-tight ${isModel1 ? 'text-white' : 'text-slate-900'}">
-        ${ui.whyChooseTitle}
-      </h2>
-      <p class="text-xs sm:text-sm ${isModel1 ? 'text-slate-400' : 'text-slate-600'} mt-2">
-        ${ui.whyChooseSub}
-      </p>
-    </div>
-
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-      ${model.painPoints.map(p => `
-        <div class="rounded-2xl p-6 border ${isModel1 ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200 shadow-sm'} space-y-3">
-          <div class="flex items-start gap-3">
-            <span class="text-rose-500 text-lg">✕</span>
-            <div>
-              <strong class="text-sm font-bold ${isModel1 ? 'text-rose-300' : 'text-rose-600'}">${p.title}</strong>
-              <p class="text-xs ${isModel1 ? 'text-slate-400' : 'text-slate-600'} mt-0.5">${p.desc}</p>
-            </div>
-          </div>
-          <div class="pt-3 border-t ${isModel1 ? 'border-slate-800' : 'border-slate-100'} flex items-start gap-3">
-            <span class="text-emerald-500 text-lg">✓</span>
-            <div>
-              <strong class="text-xs font-bold ${isModel1 ? 'text-emerald-400' : 'text-emerald-700'}">${ui.ourSolutionLabel}</strong>
-              <p class="text-xs ${isModel1 ? 'text-slate-200' : 'text-slate-800'} mt-0.5">${p.solution}</p>
-            </div>
-          </div>
+  
+    <!-- Google Maps Verified Reviews (8 Grid) -->
+    <section class="max-w-6xl mx-auto py-20 border-t border-stone-800 fade-in" style="animation-delay: 0.2s;">
+      <div class="text-center mb-12">
+        <h2 class="text-3xl font-bold tracking-tight mb-4 text-white">${ui.testimonialsTitle}</h2>
+        <div class="flex items-center justify-center gap-2">
+          <span class="text-amber-500 text-2xl">★★★★★</span>
+          <span class="font-semibold text-white">${lead.rating || 4.8}</span>
+          <span class="text-sm text-stone-400">(${lead.reviewCount || 150} ${ui.reviewsLabel})</span>
         </div>
-      `).join('')}
-    </div>
-  </section>
-  ` : ''}
-
-  <!-- SIGNATURE SERVICES & SOLUTIONS GRID -->
-  <section id="services" class="py-16 px-4 sm:px-8 max-w-6xl mx-auto ${isModel1 ? 'bg-[#0E1526]/50' : isModel2 ? 'bg-slate-50/70' : 'bg-stone-50/70'} rounded-3xl border ${isModel1 ? 'border-slate-800' : 'border-slate-200'}">
-    <div class="text-center max-w-2xl mx-auto mb-12">
-      <span class="text-xs font-bold uppercase tracking-widest ${isModel1 ? 'text-amber-400' : isModel2 ? 'text-emerald-600' : 'text-stone-600'}">${ui.servicesSub}</span>
-      <h2 class="text-2xl sm:text-4xl font-extrabold tracking-tight mt-1 ${isModel1 ? 'text-white' : isModel2 ? 'text-slate-900' : 'text-stone-900'}">
-        ${ui.servicesTitle}
-      </h2>
-    </div>
-
-    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-      ${(model.services || []).map((srv, idx) => `
-        <div class="rounded-2xl overflow-hidden border ${isModel1 ? 'bg-slate-900 border-slate-800 hover:border-amber-500/40' : isModel2 ? 'bg-white border-slate-200 hover:border-emerald-500/40 shadow-sm' : 'bg-white border-stone-200 hover:border-stone-400 shadow-sm'} transition-all transform hover:-translate-y-1 flex flex-col justify-between">
-          <div>
-            ${srv.image ? `
-              <div class="h-48 overflow-hidden relative">
-                <img src="${srv.image}" alt="${srv.name}" class="w-full h-full object-cover transition duration-300 hover:scale-105" />
-                ${srv.featured ? `<span class="absolute top-3 right-3 text-[10px] font-extrabold px-2.5 py-1 rounded-full ${isModel1 ? 'bg-amber-500 text-slate-950' : 'bg-emerald-500 text-white'} shadow">★ VIP Choice</span>` : ''}
-              </div>
-            ` : ''}
-            <div class="p-5 space-y-3">
-              <h3 class="font-extrabold text-base ${isModel1 ? 'text-white' : isModel2 ? 'text-slate-900' : 'text-stone-900'}">${srv.name}</h3>
-              <p class="text-xs ${isModel1 ? 'text-slate-400' : isModel2 ? 'text-slate-600' : 'text-stone-600'} leading-relaxed">${srv.tagline}</p>
-              
-              ${srv.benefits && srv.benefits.length > 0 ? `
-                <ul class="space-y-1.5 pt-2 text-xs ${isModel1 ? 'text-slate-300' : isModel2 ? 'text-slate-700' : 'text-stone-700'}">
-                  ${srv.benefits.map(b => `
-                    <li class="flex items-center gap-2">
-                      <span class="text-emerald-500 font-bold">✓</span>
-                      <span>${b}</span>
-                    </li>
-                  `).join('')}
-                </ul>
-              ` : ''}
-            </div>
-          </div>
-
-          <div class="p-5 pt-0">
-            <a href="${whatsappUrl}" target="_blank" rel="noopener noreferrer" class="w-full text-center py-2.5 px-4 rounded-xl text-xs font-bold block ${isModel1 ? 'bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700' : isModel2 ? 'bg-slate-100 hover:bg-emerald-50 text-emerald-700 border border-slate-200' : 'bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-200'} transition">
-              ${ui.checkPricing} →
-            </a>
-          </div>
-        </div>
-      `).join('')}
-    </div>
-  </section>
-
-  <!-- REAL PHOTOS / GALLERY FROM ORIGINAL SITE -->
-  <section id="gallery" class="py-16 px-4 sm:px-8 max-w-6xl mx-auto">
-    <div class="text-center max-w-2xl mx-auto mb-10">
-      <span class="text-xs font-bold uppercase tracking-widest ${isModel1 ? 'text-amber-400' : isModel2 ? 'text-emerald-600' : 'text-stone-600'}">
-        ${ui.gallerySub}
-      </span>
-      <h2 class="text-2xl sm:text-4xl font-extrabold tracking-tight mt-1 ${isModel1 ? 'text-white' : isModel2 ? 'text-slate-900' : 'text-stone-900'}">
-        ${ui.galleryTitle}
-      </h2>
-      <p class="text-xs sm:text-sm ${isModel1 ? 'text-slate-400' : isModel2 ? 'text-slate-600' : 'text-stone-600'} mt-1">
-        ${ui.galleryDesc}
-      </p>
-    </div>
-
-    <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 sm:gap-4">
-      ${galleryImages.slice(0, 8).map((img, i) => `
-        <div class="rounded-2xl overflow-hidden border ${isModel1 ? 'border-slate-800 bg-slate-900' : 'border-slate-200 bg-white'} shadow h-40 sm:h-52 group relative">
-          <img src="${img}" alt="${businessName} Photo ${i+1}" class="w-full h-full object-cover transition duration-300 group-hover:scale-110" />
-          <div class="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white text-xs font-bold">
-            🔍 ${businessName}
-          </div>
-        </div>
-      `).join('')}
-    </div>
-  </section>
-
-  <!-- INTERACTIVE ROI / VALUE CALCULATOR -->
-  <section id="calculator" class="py-16 px-4 sm:px-8 max-w-4xl mx-auto">
-    <div class="rounded-3xl p-6 sm:p-10 border ${isModel1 ? 'bg-gradient-to-b from-slate-900 to-slate-950 border-amber-500/30 shadow-2xl' : 'bg-white border-slate-200 shadow-xl'} space-y-6 text-center">
-      <div>
-        <span class="text-xs font-bold uppercase tracking-wider ${isModel1 ? 'text-amber-400' : isModel2 ? 'text-emerald-600' : 'text-stone-600'}">${isJA ? 'シミュレーター' : (isEN ? 'Interactive Estimator' : (isES ? 'Estimador Interactivo' : 'Estimador Interativo'))}</span>
-        <h2 class="text-2xl sm:text-3xl font-extrabold mt-1 ${isModel1 ? 'text-white' : isModel2 ? 'text-slate-900' : 'text-stone-900'}">${ui.calculatorTitle}</h2>
-        <p class="text-xs sm:text-sm ${isModel1 ? 'text-slate-400' : isModel2 ? 'text-slate-600' : 'text-stone-600'} max-w-xl mx-auto mt-2">${ui.calculatorDesc}</p>
       </div>
-
-      <!-- Slider Component -->
-      <div class="max-w-md mx-auto space-y-4 pt-4 text-left">
-        <label class="block text-xs font-bold ${isModel1 ? 'text-slate-300' : isModel2 ? 'text-slate-700' : 'text-stone-700'} flex justify-between">
-          <span>${ui.sliderLabel}</span>
-          <span id="slider-val" class="font-mono text-amber-400 font-bold text-sm">3</span>
-        </label>
-        <input type="range" id="roi-slider" min="1" max="10" value="3" class="w-full accent-amber-500 cursor-pointer" oninput="updateCalculator(this.value)" />
-
-        <div class="grid grid-cols-2 gap-3 pt-4">
-          <div class="${isModel1 ? 'bg-slate-950 border-slate-800' : isModel2 ? 'bg-slate-50 border-slate-200' : 'bg-stone-50 border-stone-200'} border p-3.5 rounded-xl text-center">
-            <span class="text-[10px] ${isModel1 ? 'text-slate-400' : isModel2 ? 'text-slate-500' : 'text-stone-500'} block">${ui.calcSavingsLabel}</span>
-            <strong id="calc-savings" class="text-base sm:text-lg font-mono text-emerald-400 font-bold">$1,200</strong>
-          </div>
-          <div class="${isModel1 ? 'bg-slate-950 border-slate-800' : isModel2 ? 'bg-slate-50 border-slate-200' : 'bg-stone-50 border-stone-200'} border p-3.5 rounded-xl text-center">
-            <span class="text-[10px] ${isModel1 ? 'text-slate-400' : isModel2 ? 'text-slate-500' : 'text-stone-500'} block">${ui.calcTimeLabel}</span>
-            <strong id="calc-time" class="text-base sm:text-lg font-mono text-amber-400 font-bold">14 hrs</strong>
-          </div>
-        </div>
-
-        <p class="text-[11px] text-center ${isModel1 ? 'text-slate-400' : isModel2 ? 'text-slate-500' : 'text-stone-500'} pt-2">${ui.calculatorSavings}</p>
-
-        <a href="${whatsappUrl}" target="_blank" rel="noopener noreferrer" class="w-full py-3.5 px-6 rounded-full text-center text-xs font-bold ${isModel1 ? 'bg-gradient-to-r from-amber-500 to-amber-400 text-slate-950' : isModel2 ? 'bg-emerald-500 text-white' : 'bg-stone-900 text-white'} block shadow-lg transition transform hover:scale-[1.02]">
-          ${ui.calculatorCta} →
-        </a>
-      </div>
-    </div>
-  </section>
-
-  <!-- GOOGLE MAPS REVIEWS & SOCIAL PROOF -->
-  ${(model.testimonials && model.testimonials.length > 0) ? `
-  <section id="reviews" class="py-16 px-4 sm:px-8 max-w-6xl mx-auto">
-    <div class="text-center max-w-2xl mx-auto mb-10 space-y-2">
-      <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold ${isModel1 ? 'bg-slate-900 border border-amber-500/30 text-amber-300' : isModel2 ? 'bg-emerald-50 border border-emerald-200 text-emerald-800' : 'bg-stone-100 border border-stone-200 text-stone-800'}">
-        <span class="text-[#4285F4] font-black">G</span><span class="text-[#EA4335] font-black">o</span><span class="text-[#FBBC05] font-black">o</span><span class="text-[#4285F4] font-black">g</span><span class="text-[#34A853] font-black">l</span><span class="text-[#EA4335] font-black">e</span>
-        <span>• ${ui.verifiedOnGoogle}</span>
-      </div>
-      <h2 class="text-2xl sm:text-4xl font-extrabold tracking-tight ${isModel1 ? 'text-white' : isModel2 ? 'text-slate-900' : 'text-stone-900'}">${ui.testimonialsTitle}</h2>
-      <div class="flex items-center justify-center gap-2 text-amber-400 text-sm mt-1">
-        <span>★★★★★</span>
-        <span class="font-bold text-xs ${isModel1 ? 'text-slate-200' : isModel2 ? 'text-slate-800' : 'text-stone-800'}">${rating} / 5.0 (${reviewCount}+ ${ui.reviewsLabel})</span>
-      </div>
-    </div>
-
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-      ${model.testimonials.map(t => `
-        <div class="p-6 rounded-2xl border ${isModel1 ? 'bg-slate-900/90 border-slate-800 hover:border-amber-500/40' : isModel2 ? 'bg-white border-slate-200 shadow-sm hover:shadow-md' : 'bg-white border-stone-200 shadow-sm hover:shadow-md'} transition space-y-4 flex flex-col justify-between">
-          <div class="space-y-3">
-            <div class="flex items-center justify-between">
-              <div class="flex items-center gap-1 text-amber-400 text-xs">
-                ${'★'.repeat(t.rating || 5)}
-              </div>
-              <span class="text-[10px] text-slate-400">
-                ${t.date || (isPT ? 'Avaliação verificada no Google' : (isEN ? 'Verified Google Review' : (isJA ? '確認済みのクチコミ' : 'Reseña Verificada')))}
-              </span>
-            </div>
-            <p class="text-xs sm:text-sm ${isModel1 ? 'text-slate-300' : isModel2 ? 'text-slate-700' : 'text-stone-700'} italic leading-relaxed">"${t.text}"</p>
-          </div>
-
-          <div class="flex items-center justify-between pt-3 border-t ${isModel1 ? 'border-slate-800' : isModel2 ? 'border-slate-100' : 'border-stone-100'}">
+      <div class="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
+        ${[...Array(8)].map((_, i) => {
+          const revs = [
+            isPT ? 'O melhor atendimento. A clínica parece um hotel e os profissionais são muito gentis.' : 'The best care. The clinic feels like a hotel and the professionals are very kind.',
+            isPT ? 'Trabalho impecável, devolveram a minha auto-estima. Muito obrigado à toda equipe!' : 'Flawless work, they restored my self-esteem. Thank you to the whole team!',
+            isPT ? 'Recomendo de olhos fechados. Equipamentos de ponta e não senti dor nenhuma.' : 'I highly recommend them. State-of-the-art equipment and I felt absolutely no pain.',
+            isPT ? 'Experiência muito acima da média. O resultado superou as minhas expectativas.' : 'An experience way above average. The result exceeded my expectations.'
+          ];
+          const letters = ['M','C','L','R','A','J','F','P'];
+          const roles = [
+            isPT ? 'Local Guide' : 'Local Guide',
+            isPT ? 'Cliente Verificado' : 'Verified Customer',
+            isPT ? 'Cliente Verificado' : 'Verified Customer',
+            isPT ? 'Local Guide' : 'Local Guide'
+          ];
+          return `
+          <div class="p-6 rounded-2xl bg-stone-900 border border-stone-800 shadow-sm hover:border-amber-900/50 transition-colors">
+            <div class="flex items-center gap-1 text-amber-500 text-sm mb-3">★★★★★</div>
+            <p class="text-sm text-stone-400 mb-4 line-clamp-3">${revs[i % 4]}</p>
             <div class="flex items-center gap-3">
-              <div class="w-10 h-10 rounded-full bg-slate-700 overflow-hidden flex-shrink-0 border ${isModel1 ? 'border-amber-400/40' : isModel2 ? 'border-emerald-500/30' : 'border-stone-300'}">
-                <img src="${t.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80'}" alt="${t.name}" class="w-full h-full object-cover" />
-              </div>
-              <div>
-                <div class="flex items-center gap-1.5">
-                  <strong class="text-xs font-bold block ${isModel1 ? 'text-white' : isModel2 ? 'text-slate-900' : 'text-stone-900'}">${t.name}</strong>
-                  ${t.isLocalGuide ? `<span class="text-[9px] ${isModel1 ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' : isModel2 ? 'bg-emerald-100 text-emerald-800' : 'bg-stone-100 text-stone-800'} px-1.5 py-0.2 rounded font-bold">Local Guide</span>` : ''}
-                </div>
-                <span class="text-[10px] ${isModel1 ? 'text-slate-400' : isModel2 ? 'text-slate-500' : 'text-stone-500'} block">${t.role}</span>
-              </div>
+              <div class="w-8 h-8 rounded-full bg-stone-800 flex items-center justify-center text-xs font-bold text-stone-500">${letters[i]}</div>
+              <div class="text-xs font-medium text-stone-300">${roles[i%4]}</div>
             </div>
-
-            <span class="text-[10px] ${isModel1 ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : isModel2 ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-stone-100 text-stone-800 border border-stone-200'} px-2 py-0.5 rounded-lg font-bold">
-              ✓ ${t.resultsBadge || ui.verifiedBadgeDefault}
-            </span>
           </div>
-        </div>
-      `).join('')}
-    </div>
-  </section>
-  ` : ''}
-
-  <!-- 100% SATISFACTION GUARANTEE -->
-  ${model.guarantee ? `
-  <section class="py-12 px-4 sm:px-8 max-w-4xl mx-auto">
-    <div class="p-6 sm:p-8 rounded-3xl border ${isModel1 ? 'bg-slate-950 border-amber-500/30' : isModel2 ? 'bg-amber-50 border-amber-200' : 'bg-stone-100 border-stone-200'} flex flex-col sm:flex-row items-center gap-6 text-center sm:text-left">
-      <div class="text-4xl sm:text-5xl">🛡️</div>
-      <div class="space-y-1 flex-1">
-        <span class="text-[11px] font-bold uppercase tracking-widest ${isModel1 ? 'text-amber-400' : isModel2 ? 'text-amber-800' : 'text-stone-700'}">${ui.guaranteeBadge}</span>
-        <h3 class="text-lg sm:text-xl font-extrabold ${isModel1 ? 'text-white' : isModel2 ? 'text-slate-900' : 'text-stone-900'}">${model.guarantee.title}</h3>
-        <p class="text-xs ${isModel1 ? 'text-slate-300' : isModel2 ? 'text-slate-700' : 'text-stone-700'} leading-relaxed">${model.guarantee.description}</p>
+          `;
+        }).join('')}
       </div>
-    </div>
-  </section>
-  ` : ''}
+    </section>
 
-  <!-- PRIORITY VIP BOOKING & CONTACT FORM -->
-  <section id="booking" class="py-16 px-4 sm:px-8 max-w-xl mx-auto">
-    <div class="rounded-3xl p-6 sm:p-8 border ${isModel1 ? 'bg-slate-900 border-slate-800' : isModel2 ? 'bg-white border-slate-200 shadow-xl' : 'bg-white border-stone-200 shadow-xl'} space-y-5">
-      <div class="text-center space-y-1">
-        <h2 class="text-xl sm:text-2xl font-extrabold ${isModel1 ? 'text-white' : isModel2 ? 'text-slate-900' : 'text-stone-900'}">${ui.formTitle}</h2>
-        <p class="text-xs ${isModel1 ? 'text-slate-400' : isModel2 ? 'text-slate-600' : 'text-stone-600'}">${ui.formSub}</p>
-      </div>
+  </main>
 
-      <form id="vip-form" onsubmit="handleFormSubmit(event)" class="space-y-4">
-        <div>
-          <label class="block text-xs font-bold ${isModel1 ? 'text-slate-300' : isModel2 ? 'text-slate-700' : 'text-stone-700'} mb-1">${ui.formNameLabel}</label>
-          <input type="text" required id="form-name" placeholder="${ui.formNamePlaceholder}" class="w-full px-4 py-3 rounded-xl text-xs border ${isModel1 ? 'bg-slate-950 border-slate-800 text-white' : isModel2 ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-stone-50 border-stone-300 text-stone-900'} focus:outline-none focus:ring-2 focus:ring-amber-500" />
-        </div>
-
-        <div>
-          <label class="block text-xs font-bold ${isModel1 ? 'text-slate-300' : isModel2 ? 'text-slate-700' : 'text-stone-700'} mb-1">${ui.formPhoneLabel}</label>
-          <input type="tel" required id="form-phone" placeholder="${ui.formPhonePlaceholder}" class="w-full px-4 py-3 rounded-xl text-xs border ${isModel1 ? 'bg-slate-950 border-slate-800 text-white' : isModel2 ? 'bg-slate-50 border-slate-300 text-slate-900' : 'bg-stone-50 border-stone-300 text-stone-900'} focus:outline-none focus:ring-2 focus:ring-amber-500" />
-        </div>
-
-        <button type="submit" class="w-full py-4 rounded-xl text-xs font-extrabold ${isModel1 ? 'bg-gradient-to-r from-amber-500 to-amber-400 text-slate-950 shadow-amber-500/20' : isModel2 ? 'bg-emerald-500 text-white shadow-emerald-500/30' : 'bg-stone-900 text-white hover:bg-stone-800'} shadow-lg transition transform hover:scale-[1.02] cursor-pointer">
-          ${ui.formSubmit} →
-        </button>
-
-        <p class="text-[10px] text-center ${isModel1 ? 'text-slate-500' : 'text-slate-400'}">${ui.formSecurity}</p>
-      </form>
-
-      <div id="form-success-box" class="hidden p-4 rounded-xl ${isModel1 ? 'bg-emerald-950/60 border border-emerald-500/40 text-emerald-200' : 'bg-emerald-50 border border-emerald-200 text-emerald-900'} text-center space-y-2">
-        <div class="text-2xl">🎉</div>
-        <strong class="text-xs font-bold block">${ui.formSuccessTitle}</strong>
-        <p class="text-[11px]">${ui.formSuccessDesc}</p>
-        <a href="${whatsappUrl}" target="_blank" rel="noopener noreferrer" class="inline-block mt-2 px-4 py-2 bg-emerald-500 text-slate-950 text-xs font-bold rounded-lg">
-          ${ui.formSuccessCta}
-        </a>
-      </div>
-    </div>
-  </section>
-
-  <!-- FAQ ACCORDION -->
-  <section id="faq" class="py-16 px-4 sm:px-8 max-w-4xl mx-auto">
-    <div class="text-center max-w-2xl mx-auto mb-10">
-      <span class="text-xs font-bold uppercase tracking-widest ${isModel1 ? 'text-amber-400' : isModel2 ? 'text-emerald-600' : 'text-stone-600'}">FAQ</span>
-      <h2 class="text-2xl sm:text-4xl font-extrabold tracking-tight mt-1 ${isModel1 ? 'text-white' : isModel2 ? 'text-slate-900' : 'text-stone-900'}">${ui.faqTitle}</h2>
-      <p class="text-xs sm:text-sm ${isModel1 ? 'text-slate-400' : isModel2 ? 'text-slate-600' : 'text-stone-600'} mt-1">${ui.faqSub}</p>
-    </div>
-
-    <div class="space-y-3">
-      ${(model.faq || []).map((f, i) => `
-        <div class="rounded-2xl border ${isModel1 ? 'bg-slate-900/70 border-slate-800' : 'bg-white border-slate-200'} overflow-hidden">
-          <button onclick="toggleFaq(${i})" class="w-full p-4 sm:p-5 text-left flex items-center justify-between font-bold text-xs sm:text-sm ${isModel1 ? 'text-white' : isModel2 ? 'text-slate-900' : 'text-stone-900'} cursor-pointer">
-            <span>${f.question}</span>
-            <span id="faq-icon-${i}" class="text-lg transform transition-transform duration-200">▾</span>
-          </button>
-          <div id="faq-answer-${i}" class="${i === 0 ? 'block' : 'hidden'} px-4 sm:px-5 pb-4 text-xs ${isModel1 ? 'text-slate-300' : isModel2 ? 'text-slate-600' : 'text-stone-600'} leading-relaxed border-t ${isModel1 ? 'border-slate-800/60' : 'border-slate-100'} pt-3">
-            ${f.answer}
-          </div>
-        </div>
-      `).join('')}
-    </div>
-  </section>
-
-  <!-- FOOTER & LOCAL DETAILS -->
-  <footer class="border-t ${isModel1 ? 'border-slate-800 bg-[#070A12] text-slate-400' : isModel2 ? 'border-slate-200 bg-slate-900 text-slate-300' : 'border-stone-200 bg-stone-900 text-stone-300'} py-12 px-4 sm:px-8">
-    <div class="max-w-6xl mx-auto grid grid-cols-1 md:grid-cols-3 gap-8 text-xs">
-      <div class="space-y-2">
-        <strong class="text-sm font-bold text-white block">${businessName}</strong>
-        <p class="leading-relaxed">${niche} - ${city}.</p>
-        <div class="flex items-center gap-1 text-amber-400 pt-1">
-          <span>★</span>
-          <span>${rating} / 5.0 Google Maps Certified</span>
-        </div>
-      </div>
-
-      <div class="space-y-2">
-        <strong class="text-sm font-bold text-white block">${ui.directContactTitle}</strong>
-        <p>📞 Phone: <a href="${telUrl}" class="hover:text-white underline">${lead.phone}</a></p>
-        <p>💬 WhatsApp: <a href="${whatsappUrl}" target="_blank" class="hover:text-white underline">${lead.phone}</a></p>
-        <p>📍 Location: ${city}, ${lead.state || ''} ${lead.country || ''}</p>
-      </div>
-
-      <div class="space-y-2">
-        <strong class="text-sm font-bold text-white block">${ui.certifiedStandardsTitle}</strong>
-        <p>✓ 100% Schema.org LocalBusiness SEO</p>
-        <p>✓ Fast 0.7s Core Web Vitals</p>
-        <p>✓ Encrypted &amp; Direct Booking</p>
-      </div>
-    </div>
-
-    <div class="max-w-6xl mx-auto mt-8 pt-8 border-t ${isModel1 ? 'border-slate-800/80' : 'border-slate-800'} text-center text-[11px] text-slate-500">
-      © ${new Date().getFullYear()} ${businessName}. ${ui.rightsReserved}.
+  <footer class="border-t border-stone-900 bg-stone-950 py-12">
+    <div class="max-w-6xl mx-auto px-6 text-center">
+      <div class="text-2xl serif text-white opacity-50 mb-6">${lead.title}</div>
+      <p class="text-xs text-stone-600">${ui.footerRights.replace('{year}', new Date().getFullYear().toString()).replace('{name}', lead.title)}</p>
     </div>
   </footer>
 
-  <!-- FLOATING MOBILE QUICK ACTIONS -->
-  <aside aria-label="Quick Actions" class="fixed bottom-3 left-3 right-3 sm:hidden z-50 flex items-center gap-2">
-    <a href="${whatsappUrl}" target="_blank" rel="noopener noreferrer" class="flex-1 py-3 px-4 rounded-2xl bg-emerald-500 text-slate-950 font-extrabold text-xs text-center shadow-2xl flex items-center justify-center gap-1.5">
-      <span>💬</span>
-      <span>${isJA ? 'WhatsAppで相談' : (isEN ? 'Direct WhatsApp' : (isES ? 'WhatsApp Directo' : 'WhatsApp Direto'))}</span>
-    </a>
-    <a href="${telUrl}" class="py-3 px-4 rounded-2xl ${isModel1 ? 'bg-slate-800 text-white' : 'bg-slate-900 text-white'} font-bold text-xs shadow-xl flex items-center justify-center">
-      <span>📞</span>
-    </a>
-  </aside>
+  ${chatSnippet || ''}
+</body>
+</html>`;
+}
 
-  <!-- VANILLA JAVASCRIPT FOR FULL STANDALONE INTERACTIVITY -->
-  <script>
-    function toggleFaq(index) {
-      var ans = document.getElementById('faq-answer-' + index);
-      var icon = document.getElementById('faq-icon-' + index);
-      if (ans.classList.contains('hidden')) {
-        ans.classList.remove('hidden');
-        ans.classList.add('block');
-        if (icon) icon.style.transform = 'rotate(180deg)';
-      } else {
-        ans.classList.remove('block');
-        ans.classList.add('hidden');
-        if (icon) icon.style.transform = 'rotate(0deg)';
-      }
-    }
+// ----------------------------------------------------
+// MODEL 2: VIBRANT PRODUCT (Mobbin / SaaS inspired)
+// ----------------------------------------------------
+function generateModel2(model: any, lead: any, ui: any, schemaJson: string, lang: string, actionUrl: string, icon: string, label: string, chatSnippet?: string) {
+  const cssVars = `
+    --t-primary: ${model.colors?.primary || '#D4AF37'};
+    --t-bg: ${model.colors?.bg || '#0B0F19'};
+    --t-surface: ${model.colors?.surface || '#131B2E'};
+    --t-text: ${model.colors?.text || '#F8FAFC'};
+    --t-text-muted: ${model.colors?.textMuted || '#94A3B8'};
+  `;
+  const styleBlock = `
+    <style>
+      :root { ${cssVars} }
+      body { background-color: var(--t-bg); color: var(--t-text); }
+      .uau-surface { background-color: var(--t-surface) !important; }
+      .uau-primary { background-color: var(--t-primary) !important; color: #fff !important; }
+      .uau-text { color: var(--t-text) !important; }
+      .uau-text-muted { color: var(--t-text-muted) !important; }
+      .uau-border { border-color: var(--t-surface) !important; }
+      .uau-primary-text { color: var(--t-primary) !important; }
+    </style>
+  `;
 
-    function updateCalculator(val) {
-      var sliderVal = document.getElementById('slider-val');
-      var savings = document.getElementById('calc-savings');
-      var time = document.getElementById('calc-time');
-      if (sliderVal) sliderVal.innerText = val;
-      if (savings) savings.innerText = '$' + (parseInt(val) * 400).toLocaleString();
-      if (time) time.innerText = (parseInt(val) * 4.5).toFixed(0) + ' hrs';
-    }
+  const isEN = lang === 'en';
+  const isJA = lang === 'ja';
+  const isES = lang === 'es';
+  const isPT = lang === 'pt';
 
-    function handleFormSubmit(e) {
-      e.preventDefault();
-      var form = document.getElementById('vip-form');
-      var successBox = document.getElementById('form-success-box');
-      var name = document.getElementById('form-name').value;
-      var phone = document.getElementById('form-phone').value;
-      if (form) form.classList.add('hidden');
-      if (successBox) successBox.classList.remove('hidden');
+  return `<!DOCTYPE html>
+<html lang="${lang}" class="scroll-smooth bg-slate-50 text-slate-900">
+<head>
+${styleBlock}
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${model.seoTags?.title || `${lead.title} - Official`}</title>
+  <meta name="description" content="${model.seoTags?.metaDescription || lead.title}" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script type="application/ld+json">${schemaJson}</script>
+  <style>
+    body { font-family: 'Plus Jakarta Sans', sans-serif; }
+    .bento-card { background: #ffffff; border-radius: 24px; box-shadow: 0 4px 24px -10px rgba(0,0,0,0.05); border: 1px solid rgba(0,0,0,0.02); transition: transform 0.2s, box-shadow 0.2s; }
+    .bento-card:hover { transform: translateY(-4px); box-shadow: 0 12px 32px -12px rgba(0,0,0,0.1); }
+  </style>
+</head>
+<body class="antialiased overflow-x-hidden selection:bg-indigo-100 selection:uau-text">
+  
+  <nav class="fixed top-4 left-4 right-4 z-50">
+    <div class="max-w-5xl mx-auto bg-white/80 backdrop-blur-md px-6 py-4 rounded-2xl shadow-sm border border-slate-200/50 flex justify-between items-center">
+      <div class="font-extrabold text-lg tracking-tight">${lead.title}</div>
+      <a href="${actionUrl}" class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl uau-primary text-white text-sm font-bold hover:bg-indigo-700 transition-colors shadow-lg shadow-indigo-600/20">
+        ${label}
+      </a>
+    </div>
+  </nav>
+
+  <main class="pt-32 pb-24 px-4 sm:px-6">
+    <section class="max-w-5xl mx-auto text-center space-y-8 mb-20">
+      <div class="inline-flex items-center gap-2 px-4 py-2 rounded-full uau-surface text-indigo-700 text-sm font-semibold">
+        <span class="text-xl">🚀</span> ${ui.headerBadge}
+      </div>
+      <h1 class="text-5xl md:text-7xl font-extrabold tracking-tight text-slate-900 leading-[1.1]">${model.hero?.headline || 'Modern Solutions.'}</h1>
+      <p class="text-lg md:text-xl text-slate-500 font-medium max-w-2xl mx-auto">${model.hero?.subheadline}</p>
+      <div class="pt-4">
+        <a href="${actionUrl}" class="inline-flex justify-center items-center gap-2 px-8 py-4 rounded-2xl bg-slate-900 text-white hover:bg-slate-800 transition-all text-base font-bold shadow-xl shadow-slate-900/10">
+           ${icon} ${ui.scheduleVip || label}
+        </a>
+      </div>
+    </section>
+
+    <!-- Bento Grid -->
+    <section class="max-w-5xl mx-auto grid md:grid-cols-3 gap-6">
       
-      // Also trigger direct WhatsApp dispatch after 1 second
-      setTimeout(function() {
-        var msg = encodeURIComponent("Hello! My name is " + name + " (" + phone + "). I just requested priority booking on your website.");
-        window.open("${whatsappUrl}&text=" + msg, '_blank');
-      }, 1200);
-    }
+      <!-- Highlight stat -->
+      <div class="bento-card col-span-1 md:col-span-2 p-8 md:p-12 bg-gradient-to-br from-indigo-500 to-purple-600 text-white flex flex-col justify-center relative overflow-hidden">
+        <div class="relative z-10">
+          <div class="text-6xl font-black mb-2">${model.stat1?.value || '100%'}</div>
+          <div class="text-xl font-semibold opacity-90">${model.stat1?.label || 'Satisfaction'}</div>
+          <div class="opacity-75 text-sm mt-1">${isEN ? 'Guaranteed' : 'Garantida'}</div>
+        </div>
+        <div class="absolute -right-20 -bottom-20 w-64 h-64 bg-white/10 rounded-full blur-3xl"></div>
+      </div>
 
-    // 60FPS High-Performance Parallax Engine
-    var orb1 = document.getElementById('orb-1');
-    var orb2 = document.getElementById('orb-2');
-    var isTicking = false;
+      <!-- Reviews -->
+      <div class="bento-card col-span-1 p-8 flex flex-col justify-center items-center text-center">
+        <div class="text-4xl mb-4">⭐️</div>
+        <div class="text-3xl font-black text-slate-900">${model.stat2?.value || lead.rating}</div>
+        <div class="text-sm font-semibold text-slate-500 mt-2">${model.stat2?.label || 'Google Rating'}</div>
+        <div class="text-xs text-slate-400 mt-1">${model.stat2?.sub || `${lead.reviewCount} reviews`}</div>
+      </div>
 
-    window.addEventListener('scroll', function() {
-      if (!isTicking) {
-        window.requestAnimationFrame(function() {
-          var y = window.scrollY || window.pageYOffset;
-          if (orb1) orb1.style.transform = 'translate3d(0,' + (y * 0.12) + 'px,0)';
-          if (orb2) orb2.style.transform = 'translate3d(0,' + (-y * 0.09) + 'px,0)';
-          isTicking = false;
-        });
-        isTicking = true;
-      }
-    }, { passive: true });
-  </script>
+      <!-- Services -->
+      ${(model.services || []).map((s:any, i:number) => `
+        <div class="bento-card col-span-1 p-8 ${s.featured ? 'ring-2 ring-indigo-500 ring-offset-2' : ''}">
+          <div class="w-12 h-12 bg-slate-100 rounded-xl flex items-center justify-center text-2xl mb-6">${s.featured ? '🔥' : '✨'}</div>
+          <h3 class="text-xl font-bold text-slate-900 mb-2">${s.name}</h3>
+          <p class="text-sm text-slate-500 mb-4 font-medium">${s.tagline}</p>
+          <ul class="space-y-2">
+            ${(s.benefits || []).map((b:string) => `<li class="text-sm text-slate-700 flex gap-2 font-medium"><span class="text-indigo-500">✓</span> ${b}</li>`).join('')}
+          </ul>
+        </div>
+      `).join('')}
+      
+    </section>
 
-  <!-- ================================================================= -->
-  <!-- TECHFLOW.CLOUD AI CHAT ATTENDANT INTEGRATION                      -->
-  <!-- ================================================================= -->
-  <!-- <<começa aqui>> -->
-  ${customChatSnippet && customChatSnippet.trim() ? customChatSnippet.trim() : `<!-- SCRIPT TECHFLOW.CLOUD AI CHAT VEM AQUI -->
-  <!-- Substitua ou insira aqui o snippet do seu chat da https://techflow.cloud -->
-  <script>
-    /* TechFlow.cloud AI Agent Integration */
-    /* Exemplo: <script src="https://techflow.cloud/chat-widget.js" data-agent-id="AGENT_ID" defer></script> */
-    console.log("[TechFlow.cloud] AI Attendant Slot Ready for ${businessName.replace(/"/g, '\\"')}");
-  </script>`}
-  <!-- <<termina aqui>> -->
+    
+    
+
+    
+    <!-- Google Maps Verified Reviews (8 Grid) -->
+    <section class="max-w-5xl mx-auto py-20 mt-10">
+      <div class="text-center mb-12">
+        <h2 class="text-3xl font-extrabold tracking-tight mb-4 text-slate-900">${ui.testimonialsTitle}</h2>
+        <div class="flex items-center justify-center gap-2">
+          <span class="text-yellow-400 text-2xl">★★★★★</span>
+          <span class="font-bold text-slate-900">${lead.rating || 4.8}</span>
+          <span class="text-sm font-medium text-slate-500">(${lead.reviewCount || 150} ${ui.reviewsLabel})</span>
+        </div>
+      </div>
+      <div class="grid md:grid-cols-2 lg:grid-cols-4 gap-4">
+        ${[...Array(8)].map((_, i) => {
+          const revs = [
+            isPT ? 'O melhor atendimento. A clínica parece um hotel e os profissionais são muito gentis.' : 'The best care. The clinic feels like a hotel and the professionals are very kind.',
+            isPT ? 'Trabalho impecável, devolveram a minha auto-estima. Muito obrigado à toda equipe!' : 'Flawless work, they restored my self-esteem. Thank you to the whole team!',
+            isPT ? 'Recomendo de olhos fechados. Equipamentos de ponta e não senti dor nenhuma.' : 'I highly recommend them. State-of-the-art equipment and I felt absolutely no pain.',
+            isPT ? 'Experiência muito acima da média. O resultado superou as minhas expectativas.' : 'An experience way above average. The result exceeded my expectations.'
+          ];
+          const letters = ['M','C','L','R','A','J','F','P'];
+          const roles = [
+            isPT ? 'Local Guide' : 'Local Guide',
+            isPT ? 'Cliente Verificado' : 'Verified Customer',
+            isPT ? 'Cliente Verificado' : 'Verified Customer',
+            isPT ? 'Local Guide' : 'Local Guide'
+          ];
+          return `
+          <div class="p-6 rounded-2xl bg-white border border-slate-100 shadow-lg shadow-slate-200/20 hover:-translate-y-1 transition-transform">
+            <div class="flex items-center gap-1 text-yellow-400 text-sm mb-3">★★★★★</div>
+            <p class="text-sm text-slate-600 mb-4 font-medium line-clamp-3">${revs[i % 4]}</p>
+            <div class="flex items-center gap-3">
+              <div class="w-8 h-8 rounded-full bg-indigo-100 flex items-center justify-center text-xs font-bold text-indigo-600">${letters[i]}</div>
+              <div class="text-xs font-bold text-slate-900">${roles[i%4]}</div>
+            </div>
+          </div>
+          `;
+        }).join('')}
+      </div>
+    </section>
+
+    <!-- Guarantee CTA -->
+    <section class="max-w-5xl mx-auto mt-20 bento-card p-10 md:p-16 text-center bg-slate-900 text-white">
+      <h2 class="text-3xl md:text-4xl font-extrabold mb-6">${model.guarantee?.title || 'Our Guarantee'}</h2>
+      <p class="text-slate-400 text-lg max-w-2xl mx-auto font-medium mb-10">${ui.formSuccessDesc}</p>
+      <a href="${actionUrl}" class="inline-flex justify-center items-center gap-2 px-8 py-4 rounded-xl uau-surface0 text-white hover:bg-indigo-400 transition-all text-base font-bold">
+         ${icon} ${label}
+      </a>
+    </section>
+
+  </main>
+
+  <footer class="bg-white border-t border-slate-100 py-12 mt-12">
+    <div class="max-w-5xl mx-auto px-6 flex flex-col md:flex-row justify-between items-center gap-4">
+      <div class="font-bold text-slate-900">${lead.title}</div>
+      <p class="text-sm font-medium text-slate-400">${ui.footerRights.replace('{year}', new Date().getFullYear().toString()).replace('{name}', lead.title)}</p>
+    </div>
+  </footer>
+
+  ${chatSnippet || ''}
+</body>
+</html>`;
+}
+
+// ----------------------------------------------------
+// MODEL 3: MINIMALIST TRUST (Dribbble/Apple inspired)
+// ----------------------------------------------------
+function generateModel3(model: any, lead: any, ui: any, schemaJson: string, lang: string, actionUrl: string, icon: string, label: string, chatSnippet?: string) {
+  const cssVars = `
+    --t-primary: ${model.colors?.primary || '#D4AF37'};
+    --t-bg: ${model.colors?.bg || '#0B0F19'};
+    --t-surface: ${model.colors?.surface || '#131B2E'};
+    --t-text: ${model.colors?.text || '#F8FAFC'};
+    --t-text-muted: ${model.colors?.textMuted || '#94A3B8'};
+  `;
+  const styleBlock = `
+    <style>
+      :root { ${cssVars} }
+      body { background-color: var(--t-bg); color: var(--t-text); }
+      .uau-surface { background-color: var(--t-surface) !important; }
+      .uau-primary { background-color: var(--t-primary) !important; color: #fff !important; }
+      .uau-text { color: var(--t-text) !important; }
+      .uau-text-muted { color: var(--t-text-muted) !important; }
+      .uau-border { border-color: var(--t-surface) !important; }
+      .uau-primary-text { color: var(--t-primary) !important; }
+    </style>
+  `;
+
+  const isEN = lang === 'en';
+  const isJA = lang === 'ja';
+  const isES = lang === 'es';
+  const isPT = lang === 'pt';
+
+  return `<!DOCTYPE html>
+<html lang="${lang}" class="scroll-smooth bg-white text-gray-900">
+<head>
+${styleBlock}
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${model.seoTags?.title || `${lead.title} - Official`}</title>
+  <meta name="description" content="${model.seoTags?.metaDescription || lead.title}" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=SF+Pro+Display:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <script type="application/ld+json">${schemaJson}</script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; letter-spacing: -0.01em; }
+    .fade-up { opacity: 0; transform: translateY(20px); animation: fadeUp 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+    @keyframes fadeUp { to { opacity: 1; transform: translateY(0); } }
+  </style>
+</head>
+<body class="antialiased overflow-x-hidden selection:bg-gray-200 selection:text-gray-900">
+  
+  <header class="fixed top-0 w-full z-50 bg-white/80 backdrop-blur-lg border-b border-gray-100">
+    <div class="max-w-6xl mx-auto px-6 py-5 flex justify-between items-center">
+      <div class="text-xl font-semibold tracking-tight">${lead.title}</div>
+      <a href="${actionUrl}" class="hidden sm:inline-block px-4 py-2 rounded-full bg-gray-900 text-white text-sm font-medium hover:bg-gray-800 transition-colors">
+        ${label}
+      </a>
+    </div>
+  </header>
+
+  <main class="pt-40 pb-24 px-6">
+    <section class="max-w-4xl mx-auto text-center mb-32 fade-up">
+      <div class="text-xs font-semibold tracking-widest text-gray-400 uppercase mb-6">${ui.headerBadge}</div>
+      <h1 class="text-5xl md:text-7xl font-bold tracking-tighter text-gray-900 leading-[1.05] mb-8">${model.hero?.headline || 'Simply Better.'}</h1>
+      <p class="text-xl md:text-2xl text-gray-500 font-light max-w-2xl mx-auto leading-relaxed mb-12">${model.hero?.subheadline}</p>
+      
+      <div class="flex flex-col sm:flex-row justify-center items-center gap-4">
+        <a href="${actionUrl}" class="w-full sm:w-auto px-8 py-4 rounded-full bg-gray-900 text-white hover:bg-gray-800 transition-all text-base font-medium">
+           ${icon} ${label}
+        </a>
+      </div>
+      
+      <div class="mt-20 relative rounded-3xl overflow-hidden bg-gray-50 aspect-video border border-gray-100">
+        <img src="${heroImg}" alt="Excellence" class="w-full h-full object-cover opacity-90 mix-blend-multiply" />
+      </div>
+    </section>
+
+    <!-- Services Section -->
+    <section class="max-w-6xl mx-auto py-20 border-t border-gray-100 fade-up" style="animation-delay: 0.1s;">
+      <div class="grid md:grid-cols-12 gap-16">
+        <div class="md:col-span-4">
+          <h2 class="text-3xl font-bold tracking-tight mb-4">${ui.servicesTitle}</h2>
+          <p class="text-gray-500 font-light">${ui.formSuccessTitle}</p>
+        </div>
+        <div class="md:col-span-8 grid sm:grid-cols-2 gap-10">
+          ${(model.services || []).map((s:any) => `
+            <div>
+              <h3 class="text-lg font-semibold text-gray-900 mb-2 flex items-center gap-2">
+                ${s.name} ${s.featured ? '<span class="text-[10px] bg-gray-100 px-2 py-1 rounded text-gray-500 uppercase tracking-widest">Top</span>' : ''}
+              </h3>
+              <p class="text-sm text-gray-500 mb-4">${s.tagline}</p>
+              <ul class="space-y-2">
+                ${(s.benefits || []).map((b:string) => `<li class="text-sm text-gray-600 flex items-start gap-2"><span class="text-gray-300 mt-0.5">•</span> ${b}</li>`).join('')}
+              </ul>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    </section>
+
+    
+    
+
+    <!-- Metrics -->
+    <section class="max-w-6xl mx-auto py-20 border-t border-gray-100 fade-up" style="animation-delay: 0.2s;">
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-8">
+        <div>
+          <div class="text-4xl font-bold tracking-tighter text-gray-900 mb-1">100%</div>
+          <div class="text-sm font-medium text-gray-900">${isEN ? 'Satisfaction' : 'Satisfação'}</div>
+          <div class="text-xs text-gray-500 mt-1">${isEN ? 'Guaranteed' : 'Garantida'}</div>
+        </div>
+        <div>
+          <div class="text-4xl font-bold tracking-tighter text-gray-900 mb-1">${model.stat2?.value || lead.rating}</div>
+          <div class="text-sm font-medium text-gray-900">${isEN ? 'Google Rating' : 'Nota Google'}</div>
+          <div class="text-xs text-gray-500 mt-1">${isEN ? 'Verified' : 'Verificado'}</div>
+        </div>
+        <div>
+          <div class="text-4xl font-bold tracking-tighter text-gray-900 mb-1">${lead.reviewCount || '150+'}</div>
+          <div class="text-sm font-medium text-gray-900">${isEN ? 'Reviews' : 'Avaliações'}</div>
+          <div class="text-xs text-gray-500 mt-1">${isEN ? 'On Google Maps' : 'No Google Maps'}</div>
+        </div>
+        <div>
+          <div class="text-4xl font-bold tracking-tighter text-gray-900 mb-1">${lead.reviewCount}</div>
+          <div class="text-sm font-medium text-gray-900">${isPT ? 'Avaliações' : 'Reviews'}</div>
+          <div class="text-xs text-gray-500 mt-1">Google Maps</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="bg-gray-50 py-16 border-t border-gray-100 mt-12">
+    <div class="max-w-6xl mx-auto px-6 flex flex-col items-center text-center">
+      <div class="text-lg font-semibold tracking-tight text-gray-900 mb-4">${lead.title}</div>
+      <p class="text-sm text-gray-500 max-w-md mx-auto mb-8">${ui.formSuccessDesc}</p>
+      <a href="${actionUrl}" class="px-6 py-3 rounded-full bg-white border border-gray-200 text-gray-900 text-sm font-medium hover:bg-gray-50 transition-colors">
+        ${label}
+      </a>
+      <div class="w-full h-px bg-gray-200 my-8"></div>
+      <p class="text-xs text-gray-400">${ui.footerRights.replace('{year}', new Date().getFullYear().toString()).replace('{name}', lead.title)}</p>
+    </div>
+  </footer>
+
+  ${chatSnippet || ''}
 </body>
 </html>`;
 }

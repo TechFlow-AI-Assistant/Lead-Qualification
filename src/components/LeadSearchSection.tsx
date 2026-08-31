@@ -1004,7 +1004,7 @@ export const LeadSearchSection: React.FC<LeadSearchSectionProps> = ({
                         </span>
                       </div>
                       <div className="text-[11px] text-slate-400">
-                        LCP: <strong className="text-white">{lead.auditResult.coreWebVitals.lcp.value}</strong>
+                        LCP: <strong className="text-white">{lead.auditResult.coreWebVitals?.lcp?.value || 'N/A'}</strong>
                       </div>
                     </div>
                   )}

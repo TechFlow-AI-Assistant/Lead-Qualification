@@ -175,9 +175,9 @@ export const ProposalsKanbanSection: React.FC<ProposalsKanbanSectionProps> = ({
                 
                 <div className="flex items-center gap-2 text-[10px]">
                   <span className="bg-rose-500/20 text-rose-300 font-bold px-1.5 py-0.5 rounded">
-                    Score: {lead.auditResult?.scores.performance || 45}/100
+                    Score: {lead.auditResult?.scores?.performance || 45}/100
                   </span>
-                  <span className="text-slate-400">LCP: {lead.auditResult?.coreWebVitals.lcp.value || '4.8s'}</span>
+                  <span className="text-slate-400">LCP: {lead.auditResult?.coreWebVitals?.lcp?.value || '4.8s'}</span>
                 </div>
 
                 <div className="pt-2 flex items-center justify-between gap-2 border-t border-slate-800/60">

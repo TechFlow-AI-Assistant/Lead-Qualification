@@ -28,6 +28,7 @@ export interface Lead {
   auditResult?: PageSpeedAudit;
   generatedLandingPages?: GeneratedLandingPagesData;
   proposalStatus: 'not_contacted' | 'analyzed' | 'pitch_ready' | 'contacted' | 'closed';
+  reviews?: any[];
   notes?: string;
 }
 

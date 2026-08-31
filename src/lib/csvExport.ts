@@ -34,8 +34,8 @@ export function exportLeadsToCSV(leads: Lead[], filename?: string) {
   ];
 
   const rows = leads.map(lead => {
-    const perfScore = lead.auditResult?.scores?.performance !== undefined ? `${lead.auditResult.scores.performance}/100` : 'Não auditado';
-    const seoScore = lead.auditResult?.scores?.seo !== undefined ? `${lead.auditResult.scores.seo}/100` : 'Não auditado';
+    const perfScore = lead.auditResult?.scores?.performance !== undefined ? `${lead.auditResult?.scores?.performance}/100` : 'Não auditado';
+    const seoScore = lead.auditResult?.scores?.seo !== undefined ? `${lead.auditResult?.scores?.seo}/100` : 'Não auditado';
     const loadTime = lead.auditResult?.coreWebVitals?.lcp?.value || 'N/A';
     const loss = lead.auditResult?.estimatedConversionLossPercent !== undefined ? `${lead.auditResult.estimatedConversionLossPercent}%` : 'N/A';
 

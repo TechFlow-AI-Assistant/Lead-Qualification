@@ -89,21 +89,21 @@ export const PageSpeedAuditSection: React.FC<PageSpeedAuditSectionProps> = ({
         `📍 *Market Location:* ${selectedLead.city}, ${selectedLead.state || ''} (${selectedLead.country || 'USA'})\n` +
         `⭐ *Google Maps Rating:* ${selectedLead.rating}★ (${selectedLead.reviewCount} verified reviews)\n\n` +
         `📈 *OFFICIAL GOOGLE SCORES (Mobile Device)*\n` +
-        `• Mobile Performance Score: *${audit.scores.performance}/100* ${audit.scores.performance < 50 ? '⚠️ (Critical Slowdown)' : '⚡'}\n` +
-        `• Local SEO & Indexing: *${audit.scores.seo}/100*\n` +
-        `• Mobile Accessibility & Tap Targets: *${audit.scores.accessibility}/100*\n` +
-        `• Best Practices & Security: *${audit.scores.bestPractices}/100*\n\n` +
+        `• Mobile Performance Score: *${audit.scores?.performance || 0}/100* ${audit.scores?.performance || 0 < 50 ? '⚠️ (Critical Slowdown)' : '⚡'}\n` +
+        `• Local SEO & Indexing: *${audit.scores?.seo || 0}/100*\n` +
+        `• Mobile Accessibility & Tap Targets: *${audit.scores?.accessibility || 0}/100*\n` +
+        `• Best Practices & Security: *${audit.scores?.bestPractices || 0}/100*\n\n` +
         `⏱️ *CORE WEB VITALS METRICS (Google Standard)*\n` +
-        `• LCP (Largest Contentful Paint): *${audit.coreWebVitals.lcp.value}* (Benchmark: < 1.0s)\n` +
-        `• FCP (First Contentful Paint): *${audit.coreWebVitals.fcp.value}*\n` +
-        `• TBT (Total Blocking Time / JS Delay): *${audit.coreWebVitals.tbt.value}*\n` +
-        `• CLS (Cumulative Layout Shift): *${audit.coreWebVitals.cls.value}*\n\n` +
+        `• LCP (Largest Contentful Paint): *${audit.coreWebVitals?.lcp?.value || 'N/A'}* (Benchmark: < 1.0s)\n` +
+        `• FCP (First Contentful Paint): *${audit.coreWebVitals?.fcp?.value || 'N/A'}*\n` +
+        `• TBT (Total Blocking Time / JS Delay): *${audit.coreWebVitals?.tbt?.value || 'N/A'}*\n` +
+        `• CLS (Cumulative Layout Shift): *${audit.coreWebVitals?.cls?.value || 'N/A'}*\n\n` +
         `📉 *COMMERCIAL IMPACT & REVENUE RISK*\n` +
-        `• Estimated Mobile Bounce Loss: *${audit.estimatedConversionLossPercent}%* of total mobile visitors\n` +
-        `• Estimated Monthly Revenue Lost: *~$${audit.estimatedMonthlyRevenueLost?.toLocaleString() || '3,200'} USD/mo*\n` +
-        `• Current Page Load Time: *${audit.speedComparison.currentLoadTime}*\n\n` +
+        `• Estimated Mobile Bounce Loss: *${(audit.estimatedConversionLossPercent || 0)}%* of total mobile visitors\n` +
+        `• Estimated Monthly Revenue Lost: *~$${(audit.estimatedMonthlyRevenueLost || 0)?.toLocaleString() || '3,200'} USD/mo*\n` +
+        `• Current Page Load Time: *${audit.speedComparison?.currentLoadTime || 'N/A'}*\n\n` +
         `⚡ *PROPOSED SOLUTION — 3 BESPOKE "WOW" LANDING PAGES*\n` +
-        `• Next-Gen Sub-Second Load Time: *0.8s* (${audit.speedComparison.speedBoostMultiplier || '5.2x faster'})\n` +
+        `• Next-Gen Sub-Second Load Time: *0.8s* (${audit.speedComparison?.speedBoostMultiplier || 'N/A' || '5.2x faster'})\n` +
         `• Projected Google Mobile Score: *98-100/100*\n` +
         `• Conversion Lift: *+35% to +60% more phone calls & appointment bookings*\n\n` +
         `🔗 *Live Interactive Prototype Ready for Review.*`;
@@ -112,19 +112,19 @@ export const PageSpeedAuditSection: React.FC<PageSpeedAuditSectionProps> = ({
         `Empresa: *${selectedLead.title}*\n` +
         `Site: ${selectedLead.website}\n\n` +
         `📈 *Pontuações Google:*\n` +
-        `• Desempenho Mobile: *${audit.scores.performance}/100*\n` +
-        `• SEO & Visibilidade: *${audit.scores.seo}/100*\n` +
-        `• Acessibilidade: *${audit.scores.accessibility}/100*\n` +
-        `• Boas Práticas: *${audit.scores.bestPractices}/100*\n\n` +
+        `• Desempenho Mobile: *${audit.scores?.performance || 0}/100*\n` +
+        `• SEO & Visibilidade: *${audit.scores?.seo || 0}/100*\n` +
+        `• Acessibilidade: *${audit.scores?.accessibility || 0}/100*\n` +
+        `• Boas Práticas: *${audit.scores?.bestPractices || 0}/100*\n\n` +
         `⏱️ *Core Web Vitals:*\n` +
-        `• LCP (Carregamento Principal): ${audit.coreWebVitals.lcp.value}\n` +
-        `• FCP (Primeira Pintura): ${audit.coreWebVitals.fcp.value}\n` +
-        `• TBT (Tempo de Bloqueio JS): ${audit.coreWebVitals.tbt.value}\n` +
-        `• CLS (Deslocamento Visual): ${audit.coreWebVitals.cls.value}\n\n` +
+        `• LCP (Carregamento Principal): ${audit.coreWebVitals?.lcp?.value || 'N/A'}\n` +
+        `• FCP (Primeira Pintura): ${audit.coreWebVitals?.fcp?.value || 'N/A'}\n` +
+        `• TBT (Tempo de Bloqueio JS): ${audit.coreWebVitals?.tbt?.value || 'N/A'}\n` +
+        `• CLS (Deslocamento Visual): ${audit.coreWebVitals?.cls?.value || 'N/A'}\n\n` +
         `⚠️ *Impacto no Negócio:*\n` +
-        `• Perda estimada de até *${audit.estimatedConversionLossPercent}%* dos visitantes mobile por lentidão.\n` +
-        `• Perda mensal estimada: *$${audit.estimatedMonthlyRevenueLost || 3200} USD/mês*\n` +
-        `• Tempo de carregamento atual: ${audit.speedComparison.currentLoadTime} (Potencial com nova LP UAU: 0.8s - ${audit.speedComparison.speedBoostMultiplier})`;
+        `• Perda estimada de até *${(audit.estimatedConversionLossPercent || 0)}%* dos visitantes mobile por lentidão.\n` +
+        `• Perda mensal estimada: *$${(audit.estimatedMonthlyRevenueLost || 0) || 3200} USD/mês*\n` +
+        `• Tempo de carregamento atual: ${audit.speedComparison?.currentLoadTime || 'N/A'} (Potencial com nova LP UAU: 0.8s - ${audit.speedComparison?.speedBoostMultiplier || 'N/A'})`;
     }
 
     navigator.clipboard.writeText(text);
@@ -134,7 +134,7 @@ export const PageSpeedAuditSection: React.FC<PageSpeedAuditSectionProps> = ({
 
   const handleCopyClientPitch = () => {
     if (!selectedLead || !audit) return;
-    const pitch = `Hi ${selectedLead.title} team,\n\nWe conducted a Google PageSpeed mobile audit on ${selectedLead.website}.\n\nWhile your business has an exceptional reputation on Google Maps (${selectedLead.rating}★), your mobile page speed is currently scoring ${audit.scores.performance}/100 with an LCP of ${audit.coreWebVitals.lcp.value} (Google recommends under 1.0s).\n\nAccording to Google's official telemetry, this creates an estimated ~${audit.estimatedConversionLossPercent}% bounce rate on mobile ad and search clicks.\n\nWe designed 3 custom 0.8s high-converting Landing Page prototypes for ${selectedLead.title} to capture these lost bookings. Would you like to review the live interactive preview link?\n\nBest regards,\nGrowth Team`;
+    const pitch = `Hi ${selectedLead.title} team,\n\nWe conducted a Google PageSpeed mobile audit on ${selectedLead.website}.\n\nWhile your business has an exceptional reputation on Google Maps (${selectedLead.rating}★), your mobile page speed is currently scoring ${audit.scores?.performance || 0}/100 with an LCP of ${audit.coreWebVitals?.lcp?.value || 'N/A'} (Google recommends under 1.0s).\n\nAccording to Google's official telemetry, this creates an estimated ~${(audit.estimatedConversionLossPercent || 0)}% bounce rate on mobile ad and search clicks.\n\nWe designed 3 custom 0.8s high-converting Landing Page prototypes for ${selectedLead.title} to capture these lost bookings. Would you like to review the live interactive preview link?\n\nBest regards,\nGrowth Team`;
 
     navigator.clipboard.writeText(pitch);
     setCopiedSummary(true);
@@ -341,7 +341,7 @@ export const PageSpeedAuditSection: React.FC<PageSpeedAuditSectionProps> = ({
             
             {/* Performance Score */}
             {(() => {
-              const style = getScoreColor(audit.scores.performance);
+              const style = getScoreColor(audit.scores?.performance || 0);
               return (
                 <div className={`bg-slate-900 border ${style.border} rounded-2xl p-4 flex flex-col items-center text-center shadow-lg relative overflow-hidden`}>
                   <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2">
@@ -358,7 +358,7 @@ export const PageSpeedAuditSection: React.FC<PageSpeedAuditSectionProps> = ({
                       />
                       <path
                         stroke={style.stroke}
-                        strokeDasharray={`${audit.scores.performance}, 100`}
+                        strokeDasharray={`${audit.scores?.performance || 0}, 100`}
                         strokeWidth="3.5"
                         strokeLinecap="round"
                         fill="none"
@@ -366,11 +366,11 @@ export const PageSpeedAuditSection: React.FC<PageSpeedAuditSectionProps> = ({
                       />
                     </svg>
                     <span className={`absolute text-2xl font-extrabold ${style.text}`}>
-                      {audit.scores.performance}
+                      {audit.scores?.performance || 0}
                     </span>
                   </div>
                   <span className={`text-[11px] font-semibold mt-1 ${style.text}`}>
-                    {audit.scores.performance >= 90 ? (isEnglish ? 'Excellent' : 'Excelente') : audit.scores.performance >= 50 ? (isEnglish ? 'Needs Improvement' : 'Precisa Melhorar') : (isEnglish ? 'Critical / Slow' : 'Crítico / Lento')}
+                    {audit.scores?.performance || 0 >= 90 ? (isEnglish ? 'Excellent' : 'Excelente') : audit.scores?.performance || 0 >= 50 ? (isEnglish ? 'Needs Improvement' : 'Precisa Melhorar') : (isEnglish ? 'Critical / Slow' : 'Crítico / Lento')}
                   </span>
                 </div>
               );
@@ -378,7 +378,7 @@ export const PageSpeedAuditSection: React.FC<PageSpeedAuditSectionProps> = ({
 
             {/* SEO Score */}
             {(() => {
-              const style = getScoreColor(audit.scores.seo);
+              const style = getScoreColor(audit.scores?.seo || 0);
               return (
                 <div className={`bg-slate-900 border ${style.border} rounded-2xl p-4 flex flex-col items-center text-center shadow-lg`}>
                   <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2">
@@ -395,7 +395,7 @@ export const PageSpeedAuditSection: React.FC<PageSpeedAuditSectionProps> = ({
                       />
                       <path
                         stroke={style.stroke}
-                        strokeDasharray={`${audit.scores.seo}, 100`}
+                        strokeDasharray={`${audit.scores?.seo || 0}, 100`}
                         strokeWidth="3.5"
                         strokeLinecap="round"
                         fill="none"
@@ -403,11 +403,11 @@ export const PageSpeedAuditSection: React.FC<PageSpeedAuditSectionProps> = ({
                       />
                     </svg>
                     <span className={`absolute text-2xl font-extrabold ${style.text}`}>
-                      {audit.scores.seo}
+                      {audit.scores?.seo || 0}
                     </span>
                   </div>
                   <span className={`text-[11px] font-semibold mt-1 ${style.text}`}>
-                    {audit.scores.seo >= 90 ? (isEnglish ? 'Optimized' : 'Otimizado') : (isEnglish ? 'Missing Local Tags' : 'Faltam tags locais')}
+                    {audit.scores?.seo || 0 >= 90 ? (isEnglish ? 'Optimized' : 'Otimizado') : (isEnglish ? 'Missing Local Tags' : 'Faltam tags locais')}
                   </span>
                 </div>
               );
@@ -415,7 +415,7 @@ export const PageSpeedAuditSection: React.FC<PageSpeedAuditSectionProps> = ({
 
             {/* Accessibility Score */}
             {(() => {
-              const style = getScoreColor(audit.scores.accessibility);
+              const style = getScoreColor(audit.scores?.accessibility || 0);
               return (
                 <div className={`bg-slate-900 border ${style.border} rounded-2xl p-4 flex flex-col items-center text-center shadow-lg`}>
                   <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2">
@@ -432,7 +432,7 @@ export const PageSpeedAuditSection: React.FC<PageSpeedAuditSectionProps> = ({
                       />
                       <path
                         stroke={style.stroke}
-                        strokeDasharray={`${audit.scores.accessibility}, 100`}
+                        strokeDasharray={`${audit.scores?.accessibility || 0}, 100`}
                         strokeWidth="3.5"
                         strokeLinecap="round"
                         fill="none"
@@ -440,11 +440,11 @@ export const PageSpeedAuditSection: React.FC<PageSpeedAuditSectionProps> = ({
                       />
                     </svg>
                     <span className={`absolute text-2xl font-extrabold ${style.text}`}>
-                      {audit.scores.accessibility}
+                      {audit.scores?.accessibility || 0}
                     </span>
                   </div>
                   <span className={`text-[11px] font-semibold mt-1 ${style.text}`}>
-                    {audit.scores.accessibility >= 90 ? (isEnglish ? 'Clear Touch Targets' : 'Boa legibilidade') : (isEnglish ? 'Small Tap Targets' : 'Botões pequenos')}
+                    {audit.scores?.accessibility || 0 >= 90 ? (isEnglish ? 'Clear Touch Targets' : 'Boa legibilidade') : (isEnglish ? 'Small Tap Targets' : 'Botões pequenos')}
                   </span>
                 </div>
               );
@@ -452,7 +452,7 @@ export const PageSpeedAuditSection: React.FC<PageSpeedAuditSectionProps> = ({
 
             {/* Best Practices */}
             {(() => {
-              const style = getScoreColor(audit.scores.bestPractices);
+              const style = getScoreColor(audit.scores?.bestPractices || 0);
               return (
                 <div className={`bg-slate-900 border ${style.border} rounded-2xl p-4 flex flex-col items-center text-center shadow-lg`}>
                   <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2">
@@ -469,7 +469,7 @@ export const PageSpeedAuditSection: React.FC<PageSpeedAuditSectionProps> = ({
                       />
                       <path
                         stroke={style.stroke}
-                        strokeDasharray={`${audit.scores.bestPractices}, 100`}
+                        strokeDasharray={`${audit.scores?.bestPractices || 0}, 100`}
                         strokeWidth="3.5"
                         strokeLinecap="round"
                         fill="none"
@@ -477,11 +477,11 @@ export const PageSpeedAuditSection: React.FC<PageSpeedAuditSectionProps> = ({
                       />
                     </svg>
                     <span className={`absolute text-2xl font-extrabold ${style.text}`}>
-                      {audit.scores.bestPractices}
+                      {audit.scores?.bestPractices || 0}
                     </span>
                   </div>
                   <span className={`text-[11px] font-semibold mt-1 ${style.text}`}>
-                    {audit.scores.bestPractices >= 85 ? (isEnglish ? 'Modern Web Standard' : 'Padrão Moderno') : (isEnglish ? 'Legacy Libraries' : 'Bibliotecas antigas')}
+                    {audit.scores?.bestPractices || 0 >= 85 ? (isEnglish ? 'Modern Web Standard' : 'Padrão Moderno') : (isEnglish ? 'Legacy Libraries' : 'Bibliotecas antigas')}
                   </span>
                 </div>
               );
@@ -500,16 +500,16 @@ export const PageSpeedAuditSection: React.FC<PageSpeedAuditSectionProps> = ({
                 </div>
                 <h3 className="text-xl font-bold text-white">
                   {isEnglish ? (
-                    <>The current website is losing an estimated <span className="text-rose-400">{audit.estimatedConversionLossPercent}%</span> of mobile visitors.</>
+                    <>The current website is losing an estimated <span className="text-rose-400">{(audit.estimatedConversionLossPercent || 0)}%</span> of mobile visitors.</>
                   ) : (
-                    <>O site perde aproximadamente <span className="text-rose-400">{audit.estimatedConversionLossPercent}%</span> dos clientes que chegam pelo celular.</>
+                    <>O site perde aproximadamente <span className="text-rose-400">{(audit.estimatedConversionLossPercent || 0)}%</span> dos clientes que chegam pelo celular.</>
                   )}
                 </h3>
                 <p className="text-xs text-slate-300 max-w-2xl leading-relaxed">
                   {isEnglish ? (
-                    <>Official Google telemetry proves that every 1 second delay in mobile load time reduces conversion rates by 20%. With the current load time of <strong>{audit.speedComparison.currentLoadTime}</strong>, potential clients searching in {selectedLead.city} bounce before seeing contact information, costing an estimated <strong className="text-amber-300">~${audit.estimatedMonthlyRevenueLost?.toLocaleString() || '3,200'} USD/month</strong> in lost bookings.</>
+                    <>Official Google telemetry proves that every 1 second delay in mobile load time reduces conversion rates by 20%. With the current load time of <strong>{audit.speedComparison?.currentLoadTime || 'N/A'}</strong>, potential clients searching in {selectedLead.city} bounce before seeing contact information, costing an estimated <strong className="text-amber-300">~${(audit.estimatedMonthlyRevenueLost || 0)?.toLocaleString() || '3,200'} USD/month</strong> in lost bookings.</>
                   ) : (
-                    <>Estudos do Google comprovam que cada 1 segundo extra de carregamento no mobile reduz a taxa de conversão em 20%. Com o carregamento atual de <strong>{audit.speedComparison.currentLoadTime}</strong>, a maioria dos usuários fecha a aba antes de ver o contato da empresa, gerando perda estimada de <strong>~${audit.estimatedMonthlyRevenueLost || 3200} USD/mês</strong>.</>
+                    <>Estudos do Google comprovam que cada 1 segundo extra de carregamento no mobile reduz a taxa de conversão em 20%. Com o carregamento atual de <strong>{audit.speedComparison?.currentLoadTime || 'N/A'}</strong>, a maioria dos usuários fecha a aba antes de ver o contato da empresa, gerando perda estimada de <strong>~${(audit.estimatedMonthlyRevenueLost || 0) || 3200} USD/mês</strong>.</>
                   )}
                 </p>
               </div>
@@ -518,14 +518,14 @@ export const PageSpeedAuditSection: React.FC<PageSpeedAuditSectionProps> = ({
               <div className="bg-slate-950/90 border border-slate-800 p-4 rounded-xl shrink-0 flex items-center gap-5">
                 <div>
                   <div className="text-[10px] uppercase text-slate-400">{isEnglish ? "Current Load" : "Tempo Atual"}</div>
-                  <div className="text-xl font-mono font-bold text-rose-400">{audit.speedComparison.currentLoadTime}</div>
-                  <div className="text-[10px] text-rose-400 font-semibold">{audit.scores.performance}/100 Score</div>
+                  <div className="text-xl font-mono font-bold text-rose-400">{audit.speedComparison?.currentLoadTime || 'N/A'}</div>
+                  <div className="text-[10px] text-rose-400 font-semibold">{audit.scores?.performance || 0}/100 Score</div>
                 </div>
                 <ArrowRight className="w-5 h-5 text-slate-600" />
                 <div>
                   <div className="text-[10px] uppercase text-emerald-400">{isEnglish ? "With WOW Landing Page" : "Com Landing Page UAU"}</div>
-                  <div className="text-xl font-mono font-bold text-emerald-400">{audit.speedComparison.potentialLoadTime}</div>
-                  <div className="text-[10px] text-amber-400 font-semibold">{audit.speedComparison.speedBoostMultiplier}</div>
+                  <div className="text-xl font-mono font-bold text-emerald-400">{audit.speedComparison?.potentialLoadTime || 'N/A'}</div>
+                  <div className="text-[10px] text-amber-400 font-semibold">{audit.speedComparison?.speedBoostMultiplier || 'N/A'}</div>
                 </div>
               </div>
 
@@ -553,53 +553,53 @@ export const PageSpeedAuditSection: React.FC<PageSpeedAuditSectionProps> = ({
               {/* LCP */}
               <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800/80">
                 <div className="text-[10px] font-bold text-slate-400">{isEnglish ? "LCP (Main Content)" : "LCP (Conteúdo Principal)"}</div>
-                <div className="text-lg font-bold text-white font-mono mt-1">{audit.coreWebVitals.lcp.value}</div>
+                <div className="text-lg font-bold text-white font-mono mt-1">{audit.coreWebVitals?.lcp?.value || 'N/A'}</div>
                 <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded inline-block mt-1 ${
-                  audit.coreWebVitals.lcp.status === 'good' ? 'bg-emerald-500/20 text-emerald-300' :
-                  audit.coreWebVitals.lcp.status === 'needs-improvement' ? 'bg-amber-500/20 text-amber-300' :
+                  audit.coreWebVitals?.lcp?.status || 'poor' as string === 'good' ? 'bg-emerald-500/20 text-emerald-300' :
+                  audit.coreWebVitals?.lcp?.status || 'poor' as string === 'needs-improvement' ? 'bg-amber-500/20 text-amber-300' :
                   'bg-rose-500/20 text-rose-300'
                 }`}>
-                  {audit.coreWebVitals.lcp.status === 'good' ? (isEnglish ? 'Good (<2.5s)' : 'Bom (<2.5s)') : (isEnglish ? 'Slow (>3.5s)' : 'Lento (>4s)')}
+                  {audit.coreWebVitals?.lcp?.status || 'poor' as string === 'good' ? (isEnglish ? 'Good (<2.5s)' : 'Bom (<2.5s)') : (isEnglish ? 'Slow (>3.5s)' : 'Lento (>4s)')}
                 </span>
               </div>
 
               {/* FCP */}
               <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800/80">
                 <div className="text-[10px] font-bold text-slate-400">{isEnglish ? "FCP (First Paint)" : "FCP (Primeira Pintura)"}</div>
-                <div className="text-lg font-bold text-white font-mono mt-1">{audit.coreWebVitals.fcp.value}</div>
+                <div className="text-lg font-bold text-white font-mono mt-1">{audit.coreWebVitals?.fcp?.value || 'N/A'}</div>
                 <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded inline-block mt-1 ${
-                  audit.coreWebVitals.fcp.status === 'good' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'
+                  audit.coreWebVitals?.fcp?.status || 'poor' as string === 'good' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'
                 }`}>
-                  {audit.coreWebVitals.fcp.status === 'good' ? (isEnglish ? 'Fast (<1.8s)' : 'Rápido') : (isEnglish ? 'Moderate' : 'Moderado')}
+                  {audit.coreWebVitals?.fcp?.status || 'poor' as string === 'good' ? (isEnglish ? 'Fast (<1.8s)' : 'Rápido') : (isEnglish ? 'Moderate' : 'Moderado')}
                 </span>
               </div>
 
               {/* TBT */}
               <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800/80">
                 <div className="text-[10px] font-bold text-slate-400">{isEnglish ? "TBT (JS Thread Block)" : "TBT (Bloqueio Total JS)"}</div>
-                <div className="text-lg font-bold text-white font-mono mt-1">{audit.coreWebVitals.tbt.value}</div>
+                <div className="text-lg font-bold text-white font-mono mt-1">{audit.coreWebVitals?.tbt?.value || 'N/A'}</div>
                 <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded inline-block mt-1 ${
-                  audit.coreWebVitals.tbt.status === 'good' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'
+                  audit.coreWebVitals?.tbt?.status || 'poor' as string === 'good' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'
                 }`}>
-                  {audit.coreWebVitals.tbt.status === 'good' ? (isEnglish ? 'Smooth (<200ms)' : 'Fluido') : (isEnglish ? 'Thread Lag (>500ms)' : 'Trava a tela')}
+                  {audit.coreWebVitals?.tbt?.status || 'poor' as string === 'good' ? (isEnglish ? 'Smooth (<200ms)' : 'Fluido') : (isEnglish ? 'Thread Lag (>500ms)' : 'Trava a tela')}
                 </span>
               </div>
 
               {/* CLS */}
               <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800/80">
                 <div className="text-[10px] font-bold text-slate-400">{isEnglish ? "CLS (Visual Stability)" : "CLS (Estabilidade Visual)"}</div>
-                <div className="text-lg font-bold text-white font-mono mt-1">{audit.coreWebVitals.cls.value}</div>
+                <div className="text-lg font-bold text-white font-mono mt-1">{audit.coreWebVitals?.cls?.value || 'N/A'}</div>
                 <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded inline-block mt-1 ${
-                  audit.coreWebVitals.cls.status === 'good' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'
+                  audit.coreWebVitals?.cls?.status || 'poor' as string === 'good' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'
                 }`}>
-                  {audit.coreWebVitals.cls.status === 'good' ? (isEnglish ? 'Stable (<0.1)' : 'Estável (<0.1)') : (isEnglish ? 'Layout Shifts' : 'Elementos pulando')}
+                  {audit.coreWebVitals?.cls?.status || 'poor' as string === 'good' ? (isEnglish ? 'Stable (<0.1)' : 'Estável (<0.1)') : (isEnglish ? 'Layout Shifts' : 'Elementos pulando')}
                 </span>
               </div>
 
               {/* Speed Index */}
               <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800/80">
                 <div className="text-[10px] font-bold text-slate-400">{isEnglish ? "Speed Index" : "Speed Index"}</div>
-                <div className="text-lg font-bold text-white font-mono mt-1">{audit.coreWebVitals.speedIndex.value}</div>
+                <div className="text-lg font-bold text-white font-mono mt-1">{audit.coreWebVitals?.speedIndex?.value || 'N/A'}</div>
                 <span className="text-[10px] font-semibold text-slate-400 px-1.5 py-0.5 rounded inline-block mt-1 bg-slate-900">
                   {isEnglish ? "Visual rendering" : "Percepção visual"}
                 </span>
@@ -608,7 +608,7 @@ export const PageSpeedAuditSection: React.FC<PageSpeedAuditSectionProps> = ({
               {/* TTFB */}
               <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800/80">
                 <div className="text-[10px] font-bold text-slate-400">{isEnglish ? "TTFB (Server Response)" : "TTFB (Resposta Servidor)"}</div>
-                <div className="text-lg font-bold text-white font-mono mt-1">{audit.coreWebVitals.ttfb.value}</div>
+                <div className="text-lg font-bold text-white font-mono mt-1">{audit.coreWebVitals?.ttfb?.value || 'N/A'}</div>
                 <span className="text-[10px] font-semibold text-slate-400 px-1.5 py-0.5 rounded inline-block mt-1 bg-slate-900">
                   {isEnglish ? "Host Infrastructure" : "Hospedagem"}
                 </span>
@@ -633,7 +633,7 @@ export const PageSpeedAuditSection: React.FC<PageSpeedAuditSectionProps> = ({
             </div>
 
             <div className="space-y-3">
-              {audit.diagnostics.map((diag, index) => (
+              { (audit.diagnostics || []).map((diag, index) => (
                 <div key={index} className="p-4 bg-slate-950 rounded-xl border border-slate-800/90 flex flex-col md:flex-row md:items-center justify-between gap-3">
                   <div className="flex items-start gap-3">
                     <div className={`p-2 rounded-lg shrink-0 mt-0.5 ${

@@ -9,7 +9,8 @@ export async function exportFullZipPackage(
   activeModelKey: 'model1' | 'model2' | 'model3' = 'model1',
   customChatSnippet?: string
 ): Promise<void> {
-  const zip = new JSZip();
+  const ZipConstructor = typeof JSZip === "function" ? JSZip : (JSZip as any).default || JSZip;
+  const zip = new ZipConstructor();
   const leadSlug = lead.title.trim().replace(/[^a-zA-Z0-9_-]/g, '_');
 
   // 1. Model 1 HTML

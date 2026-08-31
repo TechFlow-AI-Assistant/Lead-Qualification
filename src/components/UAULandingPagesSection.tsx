@@ -126,7 +126,7 @@ export const UAULandingPagesSection: React.FC<UAULandingPagesSectionProps> = ({
       await exportFullZipPackage(selectedLead, generatedPages, activeModelKey, techFlowSnippet);
       confetti({ particleCount: 60, spread: 70, origin: { y: 0.6 } });
     } catch (e) {
-      console.error("Erro ao gerar pacote ZIP:", e);
+      console.error("Erro ao gerar pacote ZIP:", e); alert(e.message || String(e));
     } finally {
       setDownloadingZip(false);
     }
@@ -550,7 +550,7 @@ export const UAULandingPagesSection: React.FC<UAULandingPagesSectionProps> = ({
                 <div className="absolute inset-0 rounded-[51px] border border-white/10 pointer-events-none" />
                 
                 {/* iPhone Screen Area */}
-                <div className="relative w-full bg-slate-950 rounded-[44px] overflow-hidden border border-black/80 max-h-[780px] overflow-y-auto">
+                <div className="relative w-full bg-slate-950 rounded-[44px] overflow-hidden border border-black/80 max-h-[780px] overflow-y-auto" id="preview-scroll-container">
                   
                   {/* Dynamic Island Notch */}
                   <div className="sticky top-0 left-0 right-0 z-40 pt-2 pb-1 bg-transparent flex justify-center pointer-events-none">
@@ -562,11 +562,7 @@ export const UAULandingPagesSection: React.FC<UAULandingPagesSectionProps> = ({
 
                   <LivePageRenderer
                     model={currentModel}
-                    businessName={selectedLead.title}
-                    phone={selectedLead.phone}
-                    city={selectedLead.city}
-                    rating={selectedLead.rating}
-                    reviewCount={selectedLead.reviewCount}
+                    lead={selectedLead}
                     customChatSnippet={techFlowSnippet}
                   />
 
@@ -581,14 +577,10 @@ export const UAULandingPagesSection: React.FC<UAULandingPagesSectionProps> = ({
             {/* DEVICE 2: iPad Pro 11-inch Frame */}
             {viewport === 'tablet' && (
               <div className="relative w-full max-w-[768px] bg-[#1e1e22] p-4 rounded-[36px] shadow-[0_25px_60px_-15px_rgba(0,0,0,0.9)] border-2 border-[#33333a]">
-                <div className="w-full bg-slate-950 rounded-[24px] overflow-hidden border border-black max-h-[780px] overflow-y-auto">
+                <div className="w-full bg-slate-950 rounded-[24px] overflow-hidden border border-black max-h-[780px] overflow-y-auto" id="preview-scroll-container">
                   <LivePageRenderer
                     model={currentModel}
-                    businessName={selectedLead.title}
-                    phone={selectedLead.phone}
-                    city={selectedLead.city}
-                    rating={selectedLead.rating}
-                    reviewCount={selectedLead.reviewCount}
+                    lead={selectedLead}
                     customChatSnippet={techFlowSnippet}
                   />
                 </div>
@@ -607,19 +599,15 @@ export const UAULandingPagesSection: React.FC<UAULandingPagesSectionProps> = ({
                   </div>
                   <div className="bg-slate-900 border border-slate-800 rounded-lg px-4 py-1 text-[11px] text-slate-400 font-mono flex items-center gap-2 max-w-sm w-full justify-center">
                     <ShieldCheck className="w-3 h-3 text-emerald-400" />
-                    <span className="truncate">https://{selectedLead.title.toLowerCase().replace(/[^a-z0-9]/g, '')}.com &bull; 0.7s</span>
+                    <span className="truncate">{selectedLead.website ? (selectedLead.website.startsWith('http') ? selectedLead.website : 'https://' + selectedLead.website) : `https://${selectedLead.title.toLowerCase().replace(/[^a-z0-9]/g, '')}.com`} &bull; 0.7s</span>
                   </div>
                   <div className="text-xs text-slate-500 font-bold">100%</div>
                 </div>
 
-                <div className="max-h-[800px] overflow-y-auto">
+                <div className="max-h-[800px] overflow-y-auto" id="preview-scroll-container">
                   <LivePageRenderer
                     model={currentModel}
-                    businessName={selectedLead.title}
-                    phone={selectedLead.phone}
-                    city={selectedLead.city}
-                    rating={selectedLead.rating}
-                    reviewCount={selectedLead.reviewCount}
+                    lead={selectedLead}
                     customChatSnippet={techFlowSnippet}
                   />
                 </div>

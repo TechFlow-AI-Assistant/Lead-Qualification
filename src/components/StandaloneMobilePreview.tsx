@@ -239,11 +239,7 @@ export const StandaloneMobilePreview: React.FC<StandaloneMobilePreviewProps> = (
       <main className="flex-1 w-full max-w-lg mx-auto bg-slate-950">
         <LivePageRenderer
           model={currentModel}
-          businessName={lead.title}
-          phone={lead.phone}
-          city={lead.city}
-          rating={lead.rating}
-          reviewCount={lead.reviewCount}
+          lead={lead}
         />
       </main>
     </div>
