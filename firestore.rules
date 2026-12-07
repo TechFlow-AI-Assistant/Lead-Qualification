@@ -1,0 +1,626 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default-Deny Catch-All)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Primitives & Identity Integrity Helpers
+    // ---------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data)
+        || data[field] == null
+        || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalBool(data, field) {
+      return !(field in data) || data[field] == null || data[field] is bool;
+    }
+
+    function isOptionalNumber(data, field, minVal, maxVal) {
+      return !(field in data)
+        || data[field] == null
+        || ((data[field] is int || data[field] is float) && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isOptionalMap(data, field) {
+      return !(field in data) || data[field] == null || data[field] is map;
+    }
+
+    function isBoundedStringList(data, field, maxItems) {
+      return !(field in data)
+        || data[field] == null
+        || (
+          data[field] is list
+          && data[field].size() <= maxItems
+          && (data[field].size() == 0 || data[field][0] is string)
+        );
+    }
+
+    function isBoundedMapList(data, field, maxItems) {
+      return !(field in data)
+        || data[field] == null
+        || (
+          data[field] is list
+          && data[field].size() <= maxItems
+          && (data[field].size() == 0 || data[field][0] is map)
+        );
+    }
+
+    // ---------------------------------------------------------
+    // Entity Validation Blueprints (Anti-Update-Gap)
+    // ---------------------------------------------------------
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['ownerId', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'email', 'displayName', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 320
+        && isOptionalString(data, 'displayName', 120)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSearchRound(data, userId, roundId) {
+      return data.keys().hasAll([
+          'ownerId', 'batchId', 'sourceProvider', 'executionStatus',
+          'returnedCount', 'rawFetchedCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'batchId', 'executedAt', 'isLegacyRound', 'sourceProvider',
+          'filters', 'requestedCount', 'returnedCount', 'rawFetchedCount',
+          'executionStatus', 'executionMessage', 'leadIds', 'newLeadIds',
+          'reencounteredLeadIds', 'inconclusiveLeadIds', 'blockedLeadIds',
+          'dedupeStats', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isValidId(data.batchId)
+        && data.batchId == roundId
+        && isOptionalString(data, 'executedAt', 64)
+        && isOptionalBool(data, 'isLegacyRound')
+        && data.sourceProvider is string
+        && data.sourceProvider.size() >= 1
+        && data.sourceProvider.size() <= 160
+        && isOptionalMap(data, 'filters')
+        && isOptionalNumber(data, 'requestedCount', 0, 1000)
+        && (data.returnedCount is int || data.returnedCount is float)
+        && data.returnedCount >= 0
+        && data.returnedCount <= 1000
+        && (data.rawFetchedCount is int || data.rawFetchedCount is float)
+        && data.rawFetchedCount >= 0
+        && data.rawFetchedCount <= 1000
+        && data.executionStatus is string
+        && data.executionStatus.size() <= 32
+        && data.executionStatus in ['completed', 'partial', 'empty', 'error', 'legacy']
+        && isOptionalString(data, 'executionMessage', 1000)
+        && isBoundedStringList(data, 'leadIds', 150)
+        && isBoundedStringList(data, 'newLeadIds', 150)
+        && isBoundedStringList(data, 'reencounteredLeadIds', 150)
+        && isBoundedStringList(data, 'inconclusiveLeadIds', 150)
+        && isBoundedStringList(data, 'blockedLeadIds', 150)
+        && isOptionalMap(data, 'dedupeStats')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlaceIndexEntry(data, userId) {
+      return data.keys().hasAll(['ownerId', 'placeId', 'leadId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'placeId', 'leadId', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.placeId is string
+        && data.placeId.size() >= 1
+        && data.placeId.size() <= 256
+        && isValidId(data.leadId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDoNotContactEntry(data, userId) {
+      return data.keys().hasAll(['ownerId', 'key', 'title', 'address', 'markedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'key', 'placeId', 'title', 'address', 'markedAt', 'reason', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.key is string
+        && data.key.size() >= 1
+        && data.key.size() <= 256
+        && isOptionalString(data, 'placeId', 256)
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 240
+        && data.address is string
+        && data.address.size() <= 400
+        && data.markedAt is string
+        && data.markedAt.size() <= 64
+        && isOptionalString(data, 'reason', 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLead(data, userId, leadId) {
+      return data.keys().hasAll([
+          'ownerId', 'id', 'title', 'category', 'address', 'city',
+          'hasWebsite', 'auditStatus', 'proposalStatus', 'clientUpdatedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'id', 'title', 'category', 'address', 'city',
+          'neighborhood', 'state', 'country', 'phone', 'phoneType', 'isMobile',
+          'hasWhatsApp', 'whatsappUrl', 'phoneFormatted', 'phoneExplanation',
+          'email', 'emailSource', 'website', 'hasWebsite', 'rating', 'reviewCount',
+          'googleMapsUrl', 'placeId', 'status', 'searchDate', 'lastSeenAt',
+          'sourceProvider', 'sourceBatchId', 'lastBatchId', 'roundIds',
+          'roundParticipations', 'dedupeStatus', 'dedupeNote', 'fieldProvenance',
+          'auditStatus', 'auditError', 'auditErrorCode', 'auditResult',
+          'publishedDemoUrl', 'demoMeasurements', 'proposalStatus',
+          'qualification', 'nextAction', 'nextActionDate', 'objections',
+          'lossReason', 'financials', 'reviews', 'notes', 'clientUpdatedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId == userId
+        && data.id is string && data.id == leadId
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 300
+        && data.category is string && data.category.size() <= 160
+        && data.address is string && data.address.size() <= 500
+        && data.city is string && data.city.size() <= 160
+        && data.hasWebsite is bool
+        && data.auditStatus is string && data.auditStatus.size() <= 32
+        && data.auditStatus in ['pending', 'scanning', 'completed', 'no_website', 'timeout', 'blocked_403', 'rate_limited_429', 'server_5xx', 'error']
+        && data.proposalStatus is string && data.proposalStatus.size() <= 48
+        && data.proposalStatus in ['encontrado', 'qualificado', 'contato_realizado', 'respondeu', 'demonstracao_solicitada', 'proposta_enviada', 'ganhou', 'perdeu', 'nao_contatar']
+        && data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (!('neighborhood' in data) || (data.neighborhood is string && data.neighborhood.size() <= 160))
+        && (!('state' in data) || (data.state is string && data.state.size() <= 64))
+        && (!('country' in data) || (data.country is string && data.country.size() <= 64))
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 64))
+        && (!('phoneType' in data) || (data.phoneType is string && data.phoneType.size() <= 32))
+        && (!('isMobile' in data) || data.isMobile is bool)
+        && (!('hasWhatsApp' in data) || data.hasWhatsApp is bool)
+        && (!('whatsappUrl' in data) || (data.whatsappUrl is string && data.whatsappUrl.size() <= 600))
+        && (!('phoneFormatted' in data) || (data.phoneFormatted is string && data.phoneFormatted.size() <= 64))
+        && (!('phoneExplanation' in data) || (data.phoneExplanation is string && data.phoneExplanation.size() <= 400))
+        && (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 320))
+        && (!('emailSource' in data) || data.emailSource == null || (data.emailSource is string && data.emailSource.size() <= 160))
+        && (!('website' in data) || data.website == null || (data.website is string && data.website.size() <= 600))
+        && (!('rating' in data) || ((data.rating is int || data.rating is float) && data.rating >= 0 && data.rating <= 5))
+        && (!('reviewCount' in data) || ((data.reviewCount is int || data.reviewCount is float) && data.reviewCount >= 0 && data.reviewCount <= 1000000))
+        && (!('googleMapsUrl' in data) || (data.googleMapsUrl is string && data.googleMapsUrl.size() <= 800))
+        && (!('placeId' in data) || (data.placeId is string && data.placeId.size() <= 256))
+        && (!('status' in data) || (data.status is string && data.status.size() <= 32))
+        && (!('searchDate' in data) || (data.searchDate is string && data.searchDate.size() <= 64))
+        && (!('lastSeenAt' in data) || (data.lastSeenAt is string && data.lastSeenAt.size() <= 64))
+        && (!('sourceProvider' in data) || (data.sourceProvider is string && data.sourceProvider.size() <= 160))
+        && (!('sourceBatchId' in data) || (data.sourceBatchId is string && data.sourceBatchId.size() <= 128))
+        && (!('lastBatchId' in data) || (data.lastBatchId is string && data.lastBatchId.size() <= 128))
+        && isBoundedStringList(data, 'roundIds', 100)
+        && isBoundedMapList(data, 'roundParticipations', 100)
+        && (!('dedupeStatus' in data) || (data.dedupeStatus is string && data.dedupeStatus.size() <= 32))
+        && (!('dedupeNote' in data) || (data.dedupeNote is string && data.dedupeNote.size() <= 1000))
+        && (!('fieldProvenance' in data) || data.fieldProvenance is map)
+        && (!('auditError' in data) || data.auditError == null || (data.auditError is string && data.auditError.size() <= 1000))
+        && (!('auditErrorCode' in data) || data.auditErrorCode == null || (data.auditErrorCode is string && data.auditErrorCode.size() <= 64))
+        && (!('auditResult' in data) || data.auditResult is map)
+        && (!('publishedDemoUrl' in data) || (data.publishedDemoUrl is string && data.publishedDemoUrl.size() <= 500))
+        && (!('demoMeasurements' in data) || data.demoMeasurements is map)
+        && (!('qualification' in data) || data.qualification is map)
+        && (!('nextAction' in data) || (data.nextAction is string && data.nextAction.size() <= 300))
+        && (!('nextActionDate' in data) || (data.nextActionDate is string && data.nextActionDate.size() <= 64))
+        && (!('objections' in data) || (data.objections is string && data.objections.size() <= 1000))
+        && (!('lossReason' in data) || (data.lossReason is string && data.lossReason.size() <= 500))
+        && (!('financials' in data) || data.financials is map)
+        && isBoundedMapList(data, 'reviews', 15)
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 4000));
+    }
+
+    function isValidLeadAudit(data, userId, leadId) {
+      return data.keys().hasAll([
+          'ownerId', 'leadId', 'url', 'analyzedAt', 'strategy',
+          'measurementSource', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'leadId', 'url', 'requestedUrl', 'normalizedUrl', 'finalUrl',
+          'analyzedAt', 'strategy', 'measurementSource', 'lighthouseVersion',
+          'reusedFromCache', 'scores', 'coreWebVitals', 'fieldData', 'diagnostics',
+          'mobileFriendliness', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId) && data.ownerId == request.auth.uid && data.ownerId == userId
+        && isValidId(data.leadId) && data.leadId == leadId
+        && data.url is string && data.url.size() <= 500
+        && isOptionalString(data, 'requestedUrl', 500)
+        && isOptionalString(data, 'normalizedUrl', 500)
+        && isOptionalString(data, 'finalUrl', 500)
+        && data.analyzedAt is string && data.analyzedAt.size() <= 64
+        && data.strategy is string && data.strategy.size() <= 16 && data.strategy in ['mobile', 'desktop']
+        && data.measurementSource is string && data.measurementSource.size() <= 160
+        && isOptionalString(data, 'lighthouseVersion', 64)
+        && isOptionalBool(data, 'reusedFromCache')
+        && isOptionalMap(data, 'scores')
+        && isOptionalMap(data, 'coreWebVitals')
+        && isOptionalMap(data, 'fieldData')
+        && isBoundedMapList(data, 'diagnostics', 40)
+        && isOptionalMap(data, 'mobileFriendliness')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLeadEvent(data, userId, leadId, eventId) {
+      return data.keys().hasAll(['ownerId', 'leadId', 'id', 'date', 'type', 'summary', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'leadId', 'id', 'date', 'type', 'channel', 'summary', 'confirmedSent', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId) && data.ownerId == request.auth.uid && data.ownerId == userId
+        && isValidId(data.leadId) && data.leadId == leadId
+        && isValidId(data.id) && data.id == eventId
+        && data.date is string && data.date.size() <= 64
+        && data.type is string && data.type.size() <= 32
+        && data.type in ['status', 'qualification', 'audit', 'demo', 'outreach_opened', 'outreach_copied', 'outreach_confirmed', 'reply', 'financial', 'note']
+        && isOptionalString(data, 'channel', 32)
+        && data.summary is string && data.summary.size() <= 1500
+        && isOptionalBool(data, 'confirmedSent')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLeadPreview(data, userId, leadId) {
+      return data.keys().hasAll(['ownerId', 'leadId', 'generatedAt', 'businessName', 'models', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'leadId', 'generatedAt', 'businessName', 'niche', 'city',
+          'phone', 'website', 'detectedLanguage', 'detectedLanguageName',
+          'extractedImagesCount', 'extractedImages', 'logoUrl', 'targetAudience',
+          'uniqueValueProposition', 'lifecycleStage', 'costDisclosure',
+          'models', 'benchmarks', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId) && data.ownerId == request.auth.uid && data.ownerId == userId
+        && isValidId(data.leadId) && data.leadId == leadId
+        && data.generatedAt is string && data.generatedAt.size() <= 64
+        && data.businessName is string && data.businessName.size() <= 240
+        && isOptionalString(data, 'niche', 120)
+        && isOptionalString(data, 'city', 120)
+        && isOptionalString(data, 'phone', 64)
+        && isOptionalString(data, 'website', 500)
+        && isOptionalString(data, 'detectedLanguage', 16)
+        && isOptionalString(data, 'detectedLanguageName', 64)
+        && isOptionalNumber(data, 'extractedImagesCount', 0, 100)
+        && isBoundedStringList(data, 'extractedImages', 30)
+        && isOptionalString(data, 'logoUrl', 600)
+        && isOptionalString(data, 'targetAudience', 500)
+        && isOptionalString(data, 'uniqueValueProposition', 500)
+        && isOptionalString(data, 'lifecycleStage', 48)
+        && isOptionalMap(data, 'costDisclosure')
+        && data.models is map
+        && isOptionalMap(data, 'benchmarks')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLeadDraft(data, userId, leadId) {
+      return data.keys().hasAll(['ownerId', 'leadId', 'channel', 'language', 'body', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'leadId', 'channel', 'language', 'subject', 'body', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId) && data.ownerId == request.auth.uid && data.ownerId == userId
+        && isValidId(data.leadId) && data.leadId == leadId
+        && data.channel is string && data.channel.size() <= 32 && data.channel in ['sms', 'whatsapp', 'email', 'call', 'report']
+        && data.language is string && data.language.size() <= 8 && data.language in ['en', 'pt', 'es']
+        && isOptionalString(data, 'subject', 300)
+        && data.body is string && data.body.size() <= 8000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCostRecord(data, userId, costId) {
+      return data.keys().hasAll(['ownerId', 'id', 'date', 'category', 'description', 'amount', 'currency', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'id', 'date', 'category', 'description', 'amount', 'currency', 'batchId', 'segment', 'region', 'origin', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId) && data.ownerId == request.auth.uid && data.ownerId == userId
+        && isValidId(data.id) && data.id == costId
+        && data.date is string && data.date.size() <= 32
+        && data.category is string && data.category.size() <= 32
+        && data.category in ['api_maps', 'api_pagespeed', 'api_gemini', 'telefonia_twilio', 'ferramentas', 'outro']
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 400
+        && (data.amount is int || data.amount is float) && data.amount >= 0 && data.amount <= 10000000
+        && data.currency is string && data.currency.size() <= 8 && data.currency in ['USD', 'BRL']
+        && isOptionalString(data, 'batchId', 128)
+        && isOptionalString(data, 'segment', 120)
+        && isOptionalString(data, 'region', 120)
+        && isOptionalString(data, 'origin', 160)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceSetting(data, userId) {
+      return data.keys().hasAll(['ownerId', 'criteria', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'criteria', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId) && data.ownerId == request.auth.uid && data.ownerId == userId
+        && isBoundedMapList(data, 'criteria', 30)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Master Gate helper for lead subcollections (supports atomic batch creation via getAfter)
+    function parentLeadBelongsToOwner(userId, leadId) {
+      return existsAfter(/databases/$(database)/documents/users/$(userId)/leads/$(leadId))
+        && getAfter(/databases/$(database)/documents/users/$(userId)/leads/$(leadId)).data.ownerId == request.auth.uid;
+    }
+
+    // ---------------------------------------------------------
+    // Collection Match Rules (Strictly Isolated by Owner UID)
+    // ---------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'updatedAt']);
+      allow delete: if false;
+
+      match /rounds/{roundId} {
+        allow get: if isOwner(userId) && isValidId(roundId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(roundId)
+          && isValidSearchRound(incoming(), userId, roundId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId)
+          && isValidId(roundId)
+          && isValidSearchRound(incoming(), userId, roundId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().batchId == existing().batchId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'executedAt', 'isLegacyRound', 'sourceProvider', 'filters',
+            'requestedCount', 'returnedCount', 'rawFetchedCount',
+            'executionStatus', 'executionMessage', 'leadIds', 'newLeadIds',
+            'reencounteredLeadIds', 'inconclusiveLeadIds', 'blockedLeadIds',
+            'dedupeStats', 'updatedAt'
+          ]);
+        allow delete: if false;
+      }
+
+      match /placeIndex/{placeKey} {
+        allow get: if isOwner(userId) && isValidId(placeKey);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(placeKey)
+          && isValidPlaceIndexEntry(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId)
+          && isValidId(placeKey)
+          && isValidPlaceIndexEntry(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().placeId == existing().placeId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['leadId', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      match /doNotContact/{entryId} {
+        allow get: if isOwner(userId) && isValidId(entryId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(entryId)
+          && isValidDoNotContactEntry(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId)
+          && isValidId(entryId)
+          && isValidDoNotContactEntry(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().key == existing().key
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['placeId', 'title', 'address', 'markedAt', 'reason', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(entryId);
+      }
+
+      match /leads/{leadId} {
+        allow get: if isOwner(userId) && isValidId(leadId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(leadId)
+          && isValidLead(incoming(), userId, leadId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId)
+          && isValidId(leadId)
+          && isValidLead(incoming(), userId, leadId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'category', 'address', 'city', 'neighborhood', 'state', 'country',
+            'phone', 'phoneType', 'isMobile', 'hasWhatsApp', 'whatsappUrl',
+            'phoneFormatted', 'phoneExplanation', 'email', 'emailSource', 'website',
+            'hasWebsite', 'rating', 'reviewCount', 'googleMapsUrl', 'placeId', 'status',
+            'searchDate', 'lastSeenAt', 'sourceProvider', 'sourceBatchId', 'lastBatchId',
+            'roundIds', 'roundParticipations', 'dedupeStatus', 'dedupeNote',
+            'fieldProvenance', 'auditStatus', 'auditError', 'auditErrorCode',
+            'auditResult', 'publishedDemoUrl', 'demoMeasurements', 'proposalStatus',
+            'qualification', 'nextAction', 'nextActionDate', 'objections',
+            'lossReason', 'financials', 'reviews', 'notes', 'clientUpdatedAt', 'updatedAt'
+          ]);
+        allow delete: if false;
+
+        match /audits/{auditId} {
+          allow get: if isOwner(userId) && isValidId(leadId) && isValidId(auditId);
+          allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+          allow create: if isOwner(userId)
+            && isValidId(leadId)
+            && isValidId(auditId)
+            && isValidLeadAudit(incoming(), userId, leadId)
+            && incoming().createdAt == request.time
+            && incoming().updatedAt == request.time
+            && parentLeadBelongsToOwner(userId, leadId);
+          allow update: if isOwner(userId)
+            && isValidId(leadId)
+            && isValidId(auditId)
+            && isValidLeadAudit(incoming(), userId, leadId)
+            && incoming().ownerId == existing().ownerId
+            && incoming().leadId == existing().leadId
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'requestedUrl', 'normalizedUrl', 'finalUrl', 'reusedFromCache',
+              'scores', 'coreWebVitals', 'fieldData', 'diagnostics',
+              'mobileFriendliness', 'updatedAt'
+            ])
+            && parentLeadBelongsToOwner(userId, leadId);
+          allow delete: if false;
+        }
+
+        match /events/{eventId} {
+          allow get: if isOwner(userId) && isValidId(leadId) && isValidId(eventId);
+          allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+          allow create: if isOwner(userId)
+            && isValidId(leadId)
+            && isValidId(eventId)
+            && isValidLeadEvent(incoming(), userId, leadId, eventId)
+            && incoming().createdAt == request.time
+            && incoming().updatedAt == request.time
+            && parentLeadBelongsToOwner(userId, leadId);
+          allow update: if false; // Append-only event history
+          allow delete: if false;
+        }
+
+        match /previews/{previewId} {
+          allow get: if isOwner(userId) && isValidId(leadId) && isValidId(previewId);
+          allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+          allow create: if isOwner(userId)
+            && isValidId(leadId)
+            && isValidId(previewId)
+            && isValidLeadPreview(incoming(), userId, leadId)
+            && incoming().createdAt == request.time
+            && incoming().updatedAt == request.time
+            && parentLeadBelongsToOwner(userId, leadId);
+          allow update: if isOwner(userId)
+            && isValidId(leadId)
+            && isValidId(previewId)
+            && isValidLeadPreview(incoming(), userId, leadId)
+            && incoming().ownerId == existing().ownerId
+            && incoming().leadId == existing().leadId
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'generatedAt', 'businessName', 'niche', 'city', 'phone', 'website',
+              'detectedLanguage', 'detectedLanguageName', 'extractedImagesCount',
+              'extractedImages', 'logoUrl', 'targetAudience', 'uniqueValueProposition',
+              'lifecycleStage', 'costDisclosure', 'models', 'benchmarks', 'updatedAt'
+            ])
+            && parentLeadBelongsToOwner(userId, leadId);
+          allow delete: if false;
+        }
+
+        match /drafts/{draftId} {
+          allow get: if isOwner(userId) && isValidId(leadId) && isValidId(draftId);
+          allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+          allow create: if isOwner(userId)
+            && isValidId(leadId)
+            && isValidId(draftId)
+            && isValidLeadDraft(incoming(), userId, leadId)
+            && incoming().createdAt == request.time
+            && incoming().updatedAt == request.time
+            && parentLeadBelongsToOwner(userId, leadId);
+          allow update: if isOwner(userId)
+            && isValidId(leadId)
+            && isValidId(draftId)
+            && isValidLeadDraft(incoming(), userId, leadId)
+            && incoming().ownerId == existing().ownerId
+            && incoming().leadId == existing().leadId
+            && incoming().channel == existing().channel
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['language', 'subject', 'body', 'updatedAt'])
+            && parentLeadBelongsToOwner(userId, leadId);
+          allow delete: if isOwner(userId) && isValidId(leadId) && isValidId(draftId)
+            && parentLeadBelongsToOwner(userId, leadId);
+        }
+      }
+
+      match /costs/{costId} {
+        allow get: if isOwner(userId) && isValidId(costId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(costId)
+          && isValidCostRecord(incoming(), userId, costId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId)
+          && isValidId(costId)
+          && isValidCostRecord(incoming(), userId, costId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'date', 'category', 'description', 'amount', 'currency',
+            'batchId', 'segment', 'region', 'origin', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(costId);
+      }
+
+      match /settings/{settingId} {
+        allow get: if isOwner(userId) && isValidId(settingId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(settingId)
+          && isValidWorkspaceSetting(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId)
+          && isValidId(settingId)
+          && isValidWorkspaceSetting(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['criteria', 'updatedAt']);
+        allow delete: if false;
+      }
+    }
+  }
+}

@@ -1,49 +1,97 @@
-import React, { useState } from 'react';
-import { 
-  Smartphone, 
-  Copy, 
-  Check, 
-  ExternalLink, 
-  X, 
-  MessageSquare, 
-  Zap, 
-  Globe, 
+import React, { useState, useEffect } from 'react';
+import {
+  Smartphone,
+  Copy,
+  Check,
+  ExternalLink,
+  X,
+  MessageSquare,
+  Globe,
   PhoneForwarded,
-  ShieldCheck
+  ShieldCheck,
+  CheckCircle2,
+  AlertTriangle,
 } from 'lucide-react';
-import { Lead } from '../types';
-import { analyzePhoneNumber, copyToClipboardRobust, triggerHushedAction } from '../utils/phoneValidator';
+import { Lead, LeadHistoryEntry, OutreachLanguage } from '../types';
+import {
+  analyzePhoneNumber,
+  copyToClipboardRobust,
+  generateOutreachDrafts,
+  triggerHushedAction,
+} from '../utils/phoneValidator';
 
 interface HushedActionModalProps {
   isOpen: boolean;
   onClose: () => void;
   lead: Lead | null;
+  onRecordOutreachEvent?: (
+    leadId: string,
+    entry: Omit<LeadHistoryEntry, 'id' | 'date'>,
+    moveToContacted?: boolean
+  ) => void;
 }
 
 export const HushedActionModal: React.FC<HushedActionModalProps> = ({
   isOpen,
   onClose,
-  lead
+  lead,
+  onRecordOutreachEvent,
 }) => {
   const [copiedType, setCopiedType] = useState<string | null>(null);
+  const [language, setLanguage] = useState<OutreachLanguage>('en');
+  const [draftText, setDraftText] = useState<string>('');
+  const [openedApp, setOpenedApp] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (lead) {
+      const drafts = generateOutreachDrafts({ lead, language });
+      setDraftText(drafts.smsPitch);
+    }
+    setOpenedApp(false);
+  }, [lead, language, isOpen]);
 
   if (!isOpen || !lead) return null;
 
-  const phoneAnalysis = analyzePhoneNumber(lead.phone, 'USA');
-  const pitchText = `Hi team at ${lead.title}, noticed your Google Maps listing has an impressive ${lead.rating}★ rating, but mobile speed is losing potential customers. We built a sub-second high conversion preview for you. Can I text you the link?`;
-  
-  const hushedData = triggerHushedAction(lead.phone, pitchText);
+  const phoneAnalysis = analyzePhoneNumber(lead.phone, lead.country || 'USA');
+  const hushedData = triggerHushedAction(lead.phone, draftText);
 
   const handleCopy = (text: string, label: string) => {
     copyToClipboardRobust(text);
     setCopiedType(label);
-    setTimeout(() => setCopiedType(null), 3000);
+    setTimeout(() => setCopiedType(null), 2500);
+  };
+
+  const logChannelOpened = (channel: LeadHistoryEntry['channel'], label: string) => {
+    setOpenedApp(true);
+    onRecordOutreachEvent?.(
+      lead.id,
+      {
+        type: 'outreach_opened',
+        channel,
+        confirmedSent: false,
+        summary: `Aplicativo ${label} aberto com rascunho preparado (sem envio automático).`,
+      },
+      false
+    );
+  };
+
+  const handleConfirmSent = () => {
+    onRecordOutreachEvent?.(
+      lead.id,
+      {
+        type: 'outreach_confirmed',
+        channel: 'hushed',
+        confirmedSent: true,
+        summary: `Operador confirmou envio manual via Hushed/SMS para ${phoneAnalysis.formatted}.`,
+      },
+      true
+    );
+    onClose();
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="bg-slate-900 border border-sky-500/30 rounded-t-3xl sm:rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[92vh] animate-in slide-in-from-bottom-6">
-        
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/80 backdrop-blur-sm">
+      <div className="bg-slate-900 border border-sky-500/30 rounded-t-3xl sm:rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
         {/* Header */}
         <div className="flex items-center justify-between p-4 sm:p-5 border-b border-slate-800 bg-gradient-to-r from-sky-950/80 to-slate-900">
           <div className="flex items-center gap-3">
@@ -52,9 +100,9 @@ export const HushedActionModal: React.FC<HushedActionModalProps> = ({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-base font-bold text-white">Disparo via Hushed &amp; SMS</h3>
+                <h3 className="text-base font-bold text-white">Hushed &amp; SMS (Rascunho Manual)</h3>
                 <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-sky-950 text-sky-300 border border-sky-700/60">
-                  EUA / Canadá
+                  EUA / NANP
                 </span>
               </div>
               <p className="text-xs text-slate-400 truncate max-w-xs">{lead.title}</p>
@@ -71,13 +119,18 @@ export const HushedActionModal: React.FC<HushedActionModalProps> = ({
 
         {/* Body */}
         <div className="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1 text-xs">
-          
-          {/* Quick Notice */}
-          <div className="p-3 bg-sky-950/50 border border-sky-500/30 rounded-xl text-sky-200 text-xs flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Zap className="w-4 h-4 text-sky-400 shrink-0" />
-              <span>Número <strong>{phoneAnalysis.formatted}</strong> já copiado para colar!</span>
+          {/* Honest Telecom Capability Warning */}
+          <div className="p-3 bg-amber-950/40 border border-amber-500/30 rounded-xl text-amber-200 text-[11px] flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <div>
+              <div><strong>Capacidade SMS:</strong> {phoneAnalysis.smsCapabilityLabel}</div>
+              <div><strong>Linha confirmada:</strong> Não confirmada por operadora. Formato válido: {phoneAnalysis.formatValid ? 'Sim' : 'Não'}.</div>
             </div>
+          </div>
+
+          {/* Phone Quick Copy */}
+          <div className="p-3 bg-sky-950/50 border border-sky-500/30 rounded-xl text-sky-200 text-xs flex items-center justify-between gap-2">
+            <span>Número copiado: <strong className="font-mono">{phoneAnalysis.formatted}</strong></span>
             <button
               type="button"
               onClick={() => handleCopy(phoneAnalysis.formatted, 'number')}
@@ -88,100 +141,123 @@ export const HushedActionModal: React.FC<HushedActionModalProps> = ({
             </button>
           </div>
 
-          {/* Primary Action Buttons for Mobile Chrome & Apps */}
-          <div className="space-y-2.5">
-            <label className="text-xs font-bold text-slate-300 uppercase tracking-wider block">
-              Escolha como deseja enviar:
+          {/* Open Channel Options */}
+          <div className="space-y-2">
+            <label className="text-xs font-bold text-slate-300 block">
+              Abrir aplicativo externo (não envia automaticamente):
             </label>
 
-            {/* 1. Direct App Intent for Android */}
             <a
               href={hushedData.androidIntentUrl}
-              className="flex items-center justify-between p-3.5 rounded-xl bg-gradient-to-r from-sky-600 to-cyan-600 hover:from-sky-500 hover:to-cyan-500 text-white font-bold transition shadow-lg shadow-sky-600/20 active:scale-[0.98] cursor-pointer"
+              onClick={() => logChannelOpened('hushed', 'Hushed Android')}
+              className="flex items-center justify-between p-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold transition cursor-pointer"
             >
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-white/10 rounded-lg">
-                  <Smartphone className="w-5 h-5" />
-                </div>
-                <div className="text-left">
-                  <div className="text-sm font-bold">1. Abrir Aplicativo Hushed</div>
-                  <div className="text-[11px] text-sky-100 font-normal">
-                    Inicia o app oficial instalado no Android / celular
-                  </div>
-                </div>
+              <div className="flex items-center gap-2.5">
+                <Smartphone className="w-4 h-4" />
+                <span>Abrir Hushed (Android)</span>
               </div>
-              <ExternalLink className="w-4 h-4 text-sky-200" />
+              <ExternalLink className="w-4 h-4" />
             </a>
 
-            {/* 2. iOS Custom Scheme Fallback */}
             <a
               href={hushedData.hushedScheme}
-              className="flex items-center justify-between p-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold transition text-xs active:scale-[0.98] cursor-pointer"
+              onClick={() => logChannelOpened('hushed', 'Hushed iOS')}
+              className="flex items-center justify-between p-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold transition cursor-pointer"
             >
               <div className="flex items-center gap-2.5">
                 <PhoneForwarded className="w-4 h-4 text-sky-400" />
-                <span>Abrir Hushed via Protocolo Direto (iOS / iPhone)</span>
+                <span>Abrir Hushed (iOS)</span>
               </div>
               <ExternalLink className="w-3.5 h-3.5 text-slate-400" />
             </a>
 
-            {/* 3. Native Device SMS */}
             <a
               href={hushedData.smsScheme}
-              className="flex items-center justify-between p-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold transition text-xs active:scale-[0.98] cursor-pointer"
+              onClick={() => logChannelOpened('sms', 'SMS Nativo')}
+              className="flex items-center justify-between p-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold transition cursor-pointer"
             >
               <div className="flex items-center gap-2.5">
                 <MessageSquare className="w-4 h-4 text-emerald-400" />
-                <span>Abrir no SMS Padrão do Celular (Mensagens)</span>
+                <span>Abrir SMS Nativo do Dispositivo</span>
               </div>
               <ExternalLink className="w-3.5 h-3.5 text-slate-400" />
             </a>
 
-            {/* 4. Hushed Web Version */}
             <a
               href={hushedData.hushedWebUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center justify-between p-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 font-semibold transition text-xs active:scale-[0.98] cursor-pointer"
+              onClick={() => logChannelOpened('hushed', 'Hushed Web')}
+              className="flex items-center justify-between p-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 font-semibold transition cursor-pointer"
             >
               <div className="flex items-center gap-2.5">
                 <Globe className="w-4 h-4 text-amber-400" />
-                <span>Abrir Hushed Web (Login no Navegador)</span>
+                <span>Abrir Hushed Web</span>
               </div>
               <ExternalLink className="w-3.5 h-3.5 text-slate-400" />
             </a>
           </div>
 
-          {/* Ready-to-use SMS Text Box */}
+          {/* Editable Draft */}
           <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-slate-400 font-medium flex items-center gap-1.5">
-                <MessageSquare className="w-3.5 h-3.5 text-sky-400" />
-                <span>Mensagem de SMS Personalizada:</span>
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <span className="text-slate-300 font-bold">Rascunho Editável (apenas fatos verificados):</span>
+              <div className="flex items-center gap-2">
+                <div className="flex items-center gap-0.5 bg-slate-900 p-0.5 rounded border border-slate-700">
+                  {(['en', 'pt', 'es'] as OutreachLanguage[]).map((l) => (
+                    <button
+                      key={l}
+                      type="button"
+                      onClick={() => setLanguage(l)}
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase cursor-pointer ${
+                        language === l ? 'bg-indigo-600 text-white' : 'text-slate-400'
+                      }`}
+                    >
+                      {l}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleCopy(draftText, 'pitch')}
+                  className="text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-200 px-2 py-1 rounded font-bold transition flex items-center gap-1 cursor-pointer"
+                >
+                  {copiedType === 'pitch' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                  <span>{copiedType === 'pitch' ? 'Copiado!' : 'Copiar'}</span>
+                </button>
+              </div>
+            </div>
+
+            <textarea
+              rows={4}
+              value={draftText}
+              onChange={(e) => setDraftText(e.target.value)}
+              className="w-full text-slate-200 text-xs leading-relaxed bg-slate-900 p-2.5 rounded-lg border border-slate-800 outline-none focus:ring-1 focus:ring-sky-500 resize-y"
+            />
+          </div>
+
+          {openedApp && (
+            <div className="p-3 rounded-xl bg-emerald-950/40 border border-emerald-500/40 flex items-center justify-between gap-2">
+              <span className="text-emerald-200 text-[11px]">
+                Aplicativo aberto. Se enviou a mensagem, confirme para registrar no funil:
               </span>
               <button
                 type="button"
-                onClick={() => handleCopy(pitchText, 'pitch')}
-                className="text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-200 px-2 py-1 rounded font-bold transition flex items-center gap-1 cursor-pointer"
+                onClick={handleConfirmSent}
+                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1 shrink-0 cursor-pointer"
               >
-                {copiedType === 'pitch' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                <span>{copiedType === 'pitch' ? 'Texto Copiado!' : 'Copiar Texto'}</span>
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>Confirmar Envio</span>
               </button>
             </div>
-            
-            <p className="text-slate-300 text-xs leading-relaxed bg-slate-900/90 p-2.5 rounded-lg border border-slate-800 font-mono select-all">
-              {pitchText}
-            </p>
-          </div>
+          )}
 
-          {/* Troubleshooting hint */}
-          <div className="text-[11px] text-slate-500 flex items-start gap-1.5 pt-1">
+          <div className="text-[11px] text-slate-500 flex items-start gap-1.5">
             <ShieldCheck className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
             <span>
-              Se o app Hushed não abrir de imediato, clique em <strong>Abrir Aplicativo Hushed</strong> ou copie o número e cole na caixa de texto do Hushed.
+              Nenhuma mensagem é disparada automaticamente ao clicar nos botões acima.
             </span>
           </div>
-
         </div>
 
         {/* Footer */}
@@ -189,7 +265,6 @@ export const HushedActionModal: React.FC<HushedActionModalProps> = ({
           <span className="text-[11px] text-slate-400">
             Número: <strong className="text-sky-300 font-mono">{phoneAnalysis.formatted}</strong>
           </span>
-
           <button
             type="button"
             onClick={onClose}
@@ -198,7 +273,6 @@ export const HushedActionModal: React.FC<HushedActionModalProps> = ({
             Fechar
           </button>
         </div>
-
       </div>
     </div>
   );

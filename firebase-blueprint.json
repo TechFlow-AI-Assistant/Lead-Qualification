@@ -1,0 +1,727 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated workspace owner profile isolated by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified Google account email.",
+          "maxLength": 320
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Owner display name.",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": ["ownerId", "email", "createdAt", "updatedAt"]
+    },
+    "SearchRound": {
+      "title": "SearchRound",
+      "description": "Recorded prospect search batch from Google Places API (or migrated legacy round).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "batchId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "executedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "isLegacyRound": {
+          "type": "boolean"
+        },
+        "sourceProvider": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "filters": {
+          "type": "object"
+        },
+        "requestedCount": {
+          "type": "number"
+        },
+        "returnedCount": {
+          "type": "number"
+        },
+        "rawFetchedCount": {
+          "type": "number"
+        },
+        "executionStatus": {
+          "type": "string",
+          "enum": ["completed", "partial", "empty", "error", "legacy"],
+          "maxLength": 32
+        },
+        "executionMessage": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "leadIds": {
+          "type": "array"
+        },
+        "newLeadIds": {
+          "type": "array"
+        },
+        "reencounteredLeadIds": {
+          "type": "array"
+        },
+        "inconclusiveLeadIds": {
+          "type": "array"
+        },
+        "blockedLeadIds": {
+          "type": "array"
+        },
+        "dedupeStats": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "batchId", "sourceProvider", "executionStatus", "returnedCount", "rawFetchedCount", "createdAt", "updatedAt"]
+    },
+    "PlaceIdIndexEntry": {
+      "title": "PlaceIdIndexEntry",
+      "description": "Incremental deduplication index mapping Google place_id to stable Lead ID.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "placeId": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "leadId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "placeId", "leadId", "createdAt", "updatedAt"]
+    },
+    "DoNotContactEntry": {
+      "title": "DoNotContactEntry",
+      "description": "Global owner-scoped Do Not Contact exclusion entry preserved across rounds.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "key": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "placeId": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "markedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "key", "title", "address", "markedAt", "createdAt", "updatedAt"]
+    },
+    "Lead": {
+      "title": "Lead",
+      "description": "Prospect company record with source provenance, audit summary, qualification, and CRM pipeline state.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "neighborhood": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "state": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "country": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "phoneType": {
+          "type": "string",
+          "enum": ["mobile", "landline", "toll_free", "us_standard", "unknown"],
+          "maxLength": 32
+        },
+        "isMobile": {
+          "type": "boolean"
+        },
+        "hasWhatsApp": {
+          "type": "boolean"
+        },
+        "whatsappUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "phoneFormatted": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "phoneExplanation": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "emailSource": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "website": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "hasWebsite": {
+          "type": "boolean"
+        },
+        "rating": {
+          "type": "number"
+        },
+        "reviewCount": {
+          "type": "number"
+        },
+        "googleMapsUrl": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "placeId": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "fieldProvenance": {
+          "type": "object"
+        },
+        "reviews": {
+          "type": "array"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open_now", "closed", "unknown"],
+          "maxLength": 32
+        },
+        "searchDate": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "lastSeenAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "sourceProvider": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "sourceBatchId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "lastBatchId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "roundIds": {
+          "type": "array"
+        },
+        "roundParticipations": {
+          "type": "array"
+        },
+        "dedupeStatus": {
+          "type": "string",
+          "enum": ["new", "reencountered", "duplicate", "inconclusive_branch"],
+          "maxLength": 32
+        },
+        "dedupeNote": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "auditStatus": {
+          "type": "string",
+          "enum": ["pending", "scanning", "completed", "no_website", "timeout", "blocked_403", "rate_limited_429", "server_5xx", "error"],
+          "maxLength": 32
+        },
+        "auditError": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "auditErrorCode": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "auditResult": {
+          "type": "object"
+        },
+        "publishedDemoUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "demoMeasurements": {
+          "type": "object"
+        },
+        "proposalStatus": {
+          "type": "string",
+          "enum": ["encontrado", "qualificado", "contato_realizado", "respondeu", "demonstracao_solicitada", "proposta_enviada", "ganhou", "perdeu", "nao_contatar"],
+          "maxLength": 48
+        },
+        "qualification": {
+          "type": "object"
+        },
+        "nextAction": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "nextActionDate": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "objections": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "lossReason": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "financials": {
+          "type": "object"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "clientUpdatedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "id", "title", "category", "address", "city", "hasWebsite", "auditStatus", "proposalStatus", "clientUpdatedAt", "createdAt", "updatedAt"]
+    },
+    "LeadAuditRecord": {
+      "title": "LeadAuditRecord",
+      "description": "Historical PageSpeed measurement stored under a specific lead.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "leadId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "analyzedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "strategy": {
+          "type": "string",
+          "enum": ["mobile", "desktop"],
+          "maxLength": 16
+        },
+        "measurementSource": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "scores": {
+          "type": "object"
+        },
+        "coreWebVitals": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "leadId", "url", "analyzedAt", "strategy", "measurementSource", "createdAt", "updatedAt"]
+    },
+    "LeadEventRecord": {
+      "title": "LeadEventRecord",
+      "description": "Append-only commercial interaction, outreach, reply, status, or financial history event for a lead.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "leadId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "type": {
+          "type": "string",
+          "enum": ["status", "qualification", "audit", "demo", "outreach_opened", "outreach_copied", "outreach_confirmed", "reply", "financial", "note"],
+          "maxLength": 32
+        },
+        "channel": {
+          "type": "string",
+          "enum": ["whatsapp", "sms", "twilio_sms", "hushed", "email", "call"],
+          "maxLength": 32
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "confirmedSent": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "leadId", "id", "date", "type", "summary", "createdAt", "updatedAt"]
+    },
+    "LeadPreviewRecord": {
+      "title": "LeadPreviewRecord",
+      "description": "Generated Landing Page preview models and benchmarks stored separately from the lead index doc.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "leadId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "generatedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "businessName": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "lifecycleStage": {
+          "type": "string",
+          "enum": ["conceito_visual", "pagina_gerada", "pagina_publicada", "pagina_medida"],
+          "maxLength": 48
+        },
+        "models": {
+          "type": "object"
+        },
+        "benchmarks": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "leadId", "generatedAt", "businessName", "models", "createdAt", "updatedAt"]
+    },
+    "LeadDraftRecord": {
+      "title": "LeadDraftRecord",
+      "description": "Editable outreach draft saved per lead and channel.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "leadId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "channel": {
+          "type": "string",
+          "enum": ["sms", "whatsapp", "email", "call", "report"],
+          "maxLength": 32
+        },
+        "language": {
+          "type": "string",
+          "enum": ["en", "pt", "es"],
+          "maxLength": 8
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 8000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "leadId", "channel", "language", "body", "createdAt", "updatedAt"]
+    },
+    "CostRecord": {
+      "title": "CostRecord",
+      "description": "Acquisition and operational API cost record.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "category": {
+          "type": "string",
+          "enum": ["api_maps", "api_pagespeed", "api_gemini", "telefonia_twilio", "ferramentas", "outro"],
+          "maxLength": 32
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "amount": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["USD", "BRL"],
+          "maxLength": 8
+        },
+        "batchId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "segment": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "region": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "origin": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "id", "date", "category", "description", "amount", "currency", "createdAt", "updatedAt"]
+    },
+    "WorkspaceSetting": {
+      "title": "WorkspaceSetting",
+      "description": "Owner-scoped workspace configuration such as qualification criteria.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "criteria": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "criteria", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private owner profile keyed by Firebase Auth UID."
+    },
+    "/users/{userId}/rounds/{roundId}": {
+      "schema": { "$ref": "#/entities/SearchRound" },
+      "description": "Search rounds belonging strictly to userId."
+    },
+    "/users/{userId}/placeIndex/{placeKey}": {
+      "schema": { "$ref": "#/entities/PlaceIdIndexEntry" },
+      "description": "Place ID deduplication index entries belonging strictly to userId."
+    },
+    "/users/{userId}/doNotContact/{entryId}": {
+      "schema": { "$ref": "#/entities/DoNotContactEntry" },
+      "description": "Global Do Not Contact entries belonging strictly to userId."
+    },
+    "/users/{userId}/leads/{leadId}": {
+      "schema": { "$ref": "#/entities/Lead" },
+      "description": "Core commercial prospect documents belonging strictly to userId."
+    },
+    "/users/{userId}/leads/{leadId}/audits/{auditId}": {
+      "schema": { "$ref": "#/entities/LeadAuditRecord" },
+      "description": "Historical PageSpeed measurements for leadId."
+    },
+    "/users/{userId}/leads/{leadId}/events/{eventId}": {
+      "schema": { "$ref": "#/entities/LeadEventRecord" },
+      "description": "Interaction and outreach history events for leadId."
+    },
+    "/users/{userId}/leads/{leadId}/previews/{previewId}": {
+      "schema": { "$ref": "#/entities/LeadPreviewRecord" },
+      "description": "Generated landing page previews and measured demo benchmarks for leadId."
+    },
+    "/users/{userId}/leads/{leadId}/drafts/{draftId}": {
+      "schema": { "$ref": "#/entities/LeadDraftRecord" },
+      "description": "Editable outreach drafts saved for leadId."
+    },
+    "/users/{userId}/costs/{costId}": {
+      "schema": { "$ref": "#/entities/CostRecord" },
+      "description": "Acquisition and operational cost records belonging strictly to userId."
+    },
+    "/users/{userId}/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/WorkspaceSetting" },
+      "description": "Workspace settings such as qualification criteria belonging strictly to userId."
+    }
+  }
+}

@@ -1,131 +1,137 @@
 import JSZip from 'jszip';
-import { Lead, GeneratedLandingPagesData } from '../types';
+import { Lead, GeneratedLandingPagesData, LandingPageModel } from '../types';
 import { generateStandaloneLandingPageHTML } from './generateStandaloneLandingPageHTML';
 import { generateAuditReportHTML } from './generateAuditReportHTML';
+import { generateOutreachDrafts } from './phoneValidator';
+import { triggerBrowserFileDownload } from '../lib/csvExport';
+
+async function inlineLocalAssetAsDataUri(url: string): Promise<string> {
+  if (!url || !url.startsWith('/assets/') || typeof fetch === 'undefined') {
+    return url;
+  }
+  try {
+    const response = await fetch(url);
+    if (!response.ok) return url;
+    const blob = await response.blob();
+    return await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        if (typeof reader.result === 'string' && reader.result.startsWith('data:')) {
+          resolve(reader.result);
+        } else {
+          resolve(url);
+        }
+      };
+      reader.onerror = () => resolve(url);
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return url;
+  }
+}
+
+async function prepareModelForExport(model: LandingPageModel): Promise<LandingPageModel> {
+  const heroImage = model.hero?.heroImage
+    ? await inlineLocalAssetAsDataUri(model.hero.heroImage)
+    : model.hero?.heroImage;
+
+  const extractedImages = model.extractedImages && model.extractedImages.length > 0
+    ? await Promise.all(model.extractedImages.map((img) => inlineLocalAssetAsDataUri(img)))
+    : model.extractedImages;
+
+  return {
+    ...model,
+    hero: {
+      ...model.hero,
+      heroImage,
+    },
+    extractedImages,
+  };
+}
 
 export async function exportFullZipPackage(
-  lead: Lead, 
-  generatedPages: GeneratedLandingPagesData, 
+  lead: Lead,
+  generatedPages: GeneratedLandingPagesData,
   activeModelKey: 'model1' | 'model2' | 'model3' = 'model1',
   customChatSnippet?: string
 ): Promise<void> {
-  const ZipConstructor = typeof JSZip === "function" ? JSZip : (JSZip as any).default || JSZip;
+  const ZipConstructor = typeof JSZip === 'function' ? JSZip : (JSZip as any).default || JSZip;
   const zip = new ZipConstructor();
   const leadSlug = lead.title.trim().replace(/[^a-zA-Z0-9_-]/g, '_');
 
-  // 1. Model 1 HTML
-  if (generatedPages.models.model1) {
-    const html1 = generateStandaloneLandingPageHTML(generatedPages.models.model1, lead, 'model1', customChatSnippet);
-    zip.file('01_Model_1_Dark_Luxury.html', html1);
+  const [preparedModel1, preparedModel2, preparedModel3] = await Promise.all([
+    generatedPages.models.model1 ? prepareModelForExport(generatedPages.models.model1) : Promise.resolve(undefined),
+    generatedPages.models.model2 ? prepareModelForExport(generatedPages.models.model2) : Promise.resolve(undefined),
+    generatedPages.models.model3 ? prepareModelForExport(generatedPages.models.model3) : Promise.resolve(undefined),
+  ]);
+
+  if (preparedModel1) {
+    zip.file('01_Model_1_Dark_Luxury.html', generateStandaloneLandingPageHTML(preparedModel1, lead, 'model1', customChatSnippet));
+  }
+  if (preparedModel2) {
+    zip.file('02_Model_2_Hyper_Conversion.html', generateStandaloneLandingPageHTML(preparedModel2, lead, 'model2', customChatSnippet));
+  }
+  if (preparedModel3) {
+    zip.file('03_Model_3_Scandinavian_Minimalist.html', generateStandaloneLandingPageHTML(preparedModel3, lead, 'model3', customChatSnippet));
   }
 
-  // 2. Model 2 HTML
-  if (generatedPages.models.model2) {
-    const html2 = generateStandaloneLandingPageHTML(generatedPages.models.model2, lead, 'model2', customChatSnippet);
-    zip.file('02_Model_2_Hyper_Conversion.html', html2);
+  const preparedMap = { model1: preparedModel1, model2: preparedModel2, model3: preparedModel3 };
+  const defaultModel = preparedMap[activeModelKey] || preparedModel1 || preparedModel2 || preparedModel3;
+  if (defaultModel) {
+    zip.file('index.html', generateStandaloneLandingPageHTML(defaultModel, lead, defaultModel.id || activeModelKey, customChatSnippet));
   }
 
-  // 3. Model 3 HTML
-  if (generatedPages.models.model3) {
-    const html3 = generateStandaloneLandingPageHTML(generatedPages.models.model3, lead, 'model3', customChatSnippet);
-    zip.file('03_Model_3_Scandinavian_Minimalist.html', html3);
-  }
+  zip.file('Audit_Report_Executive_Proof.html', generateAuditReportHTML(lead, lead.auditResult, generatedPages));
 
-  // 4. Default index.html (Active Model)
-  const defaultModel = generatedPages.models[activeModelKey] || generatedPages.models.model1;
-  const defaultHtml = generateStandaloneLandingPageHTML(defaultModel, lead, activeModelKey, customChatSnippet);
-  zip.file('index.html', defaultHtml);
+  const drafts = generateOutreachDrafts({
+    lead,
+    audit: lead.auditResult || null,
+    language: 'en',
+    publishedDemoUrl: lead.publishedDemoUrl,
+  });
 
-  // 5. PageSpeed Audit Report HTML
-  const auditReportHtml = generateAuditReportHTML(lead, lead.auditResult, generatedPages);
-  zip.file('Audit_Report_Executive_Proof.html', auditReportHtml);
-
-  // 6. Commercial Outreach Scripts & Pitches
   const scriptsContent = `========================================================================
-COMMERCIAL OUTREACH KIT & HIGH-CONVERTING PITCHES
+EDITABLE OUTREACH DRAFTS — TECHFLOW (SUMMIT DIGITAL HOLDINGS LLC)
+Notice: Drafts only. Review & edit before sending. Never auto-sent.
 Target Company: ${lead.title}
-Phone: ${lead.phone}
-City/State: ${lead.city}, ${lead.state || ''} (${lead.country || 'USA'})
-Website: ${lead.website || 'N/A'}
-Google Rating: ${lead.rating} ★ (${lead.reviewCount} reviews)
+Phone (source): ${lead.phone || 'Not informed'}
+City/State: ${lead.city}${lead.state ? `, ${lead.state}` : ''} (${lead.country || 'USA'})
+Website (source): ${lead.website || 'Website not informed in source'}
+Source: ${lead.sourceProvider || 'Google Places API (New)'}
+Evidence Level: ${drafts.evidenceLevel}
 ========================================================================
 
---- 1. TWILIO / SMS OUTREACH (45-Second Hook) ---
-Hi team at ${lead.title}, noticed your Google Maps profile has an impressive ${lead.rating}★ rating, but mobile speed is taking ${lead.auditResult?.coreWebVitals?.lcp?.value || '5.4s'} (${lead.auditResult?.scores?.performance || 38}/100), costing ~${lead.auditResult?.estimatedConversionLossPercent || 44}% of clicks. We built 3 lightning-fast (0.8s, 100% SEO) WOW prototypes for you. Can I text you the preview link? - Ricardo (Growth Team)
+--- 1. SMS / WHATSAPP EDITABLE DRAFT ---
+${drafts.whatsappPitch}
 
---- 2. WHATSAPP OUTREACH PITCH ---
-Olá equipe da ${lead.title}!
-Estava analisando os estabelecimentos com melhor avaliação no Google Maps em ${lead.city} e encontrei o perfil de vocês (${lead.rating}★).
+--- 2. PHONE CALL SCRIPT DRAFT ---
+${drafts.phoneCallScript}
 
-Fizemos uma auditoria técnica de velocidade no site atual de vocês (${lead.website || 'antigo'}) e notamos que ele está perdendo cerca de ${lead.auditResult?.estimatedConversionLossPercent || 44}% dos clientes que chegam pelo celular devido ao tempo de carregamento de ${lead.auditResult?.coreWebVitals?.lcp?.value || '5.4s'}.
+--- 3. EMAIL EDITABLE DRAFT ---
+Subject: ${drafts.emailPitch.subject}
 
-Desenvolvemos 3 modelos de Landing Pages exclusivas e ultrarrápidas (0.7s) para a ${lead.title}, já com os depoimentos reais do Google Maps integrados e botão de agendamento instantâneo.
-
-Gostaria de dar uma olhada no link interativo de demonstração? Sem compromisso nenhum!
-
---- 3. COLD EMAIL OUTREACH ---
-Subject: Quick question regarding ${lead.title}'s Google Maps mobile conversion
-
-Hi ${lead.title} team,
-
-While reviewing top-rated businesses in ${lead.city}, we noticed your exceptional ${lead.rating}★ rating on Google Maps. 
-
-However, running a Google PageSpeed telemetry audit on ${lead.website || 'your website'} reveals that mobile pages are taking ${lead.auditResult?.coreWebVitals?.lcp?.value || '5.4s'} to load, creating an estimated ${lead.auditResult?.estimatedConversionLossPercent || 44}% bounce rate before searchers see your phone number.
-
-We designed 3 custom sub-second (0.8s) WOW Landing Page prototypes for ${lead.title} to capture these lost bookings.
-
-Would you be open to reviewing the live interactive demo link?
-
-Best regards,
-Commercial Growth Team
+${drafts.emailPitch.body}
 `;
-  zip.file('Commercial_Outreach_Pitches.txt', scriptsContent);
+  zip.file('Commercial_Outreach_Drafts.txt', scriptsContent);
 
-  // 7. Deployment Instructions (README.md)
-  const readmeContent = `# ${lead.title} - High-Converting Landing Page Package
+  const demoMeasurement = lead.demoMeasurements?.[activeModelKey];
+  const readmeContent = `# ${lead.title} — Static Landing Page Package (TechFlow)
 
-## Included Files:
-- **index.html**: Ready-to-deploy primary landing page (Selected: ${activeModelKey.toUpperCase()})
-- **01_Model_1_Dark_Luxury.html**: Elite Authority & High-Ticket Model
-- **02_Model_2_Hyper_Conversion.html**: Hyper-Conversion Engine with ROI Calculator & Visual Proof
-- **03_Model_3_Scandinavian_Minimalist.html**: Clean, Scandinavian High-Trust Model
-- **Audit_Report_Executive_Proof.html**: Comprehensive PageSpeed Audit & Performance Report for clients
-- **Commercial_Outreach_Pitches.txt**: Ready-to-send SMS, WhatsApp, and Cold Email scripts
+## Status & Transparency
+- Lifecycle stage at export: ${generatedPages.lifecycleStage || 'pagina_gerada'}
+- Published demo URL: ${lead.publishedDemoUrl || 'Not published yet'}
+- Speed measurement: ${demoMeasurement ? `Measured (${demoMeasurement.scores?.performance}/100 via ${demoMeasurement.measurementSource})` : 'Ainda não medido'}
 
-## How to Deploy in Under 2 Minutes:
+## Included Files
+${preparedModel1 ? '- `01_Model_1_Dark_Luxury.html`\n' : ''}${preparedModel2 ? '- `02_Model_2_Hyper_Conversion.html`\n' : ''}${preparedModel3 ? '- `03_Model_3_Scandinavian_Minimalist.html`\n' : ''}- \`index.html\`
+- \`Audit_Report_Executive_Proof.html\`
+- \`Commercial_Outreach_Drafts.txt\`
 
-### Option A: Vercel / Netlify / Cloudflare Pages (Free & Instant)
-1. Drag and drop this folder or upload the \`index.html\` file to **Vercel**, **Netlify Drop**, or **Cloudflare Pages**.
-2. Connect your custom domain in the domain settings (e.g. \`agendamento.${lead.website?.replace(/^https?:\/\//, '').replace(/\/.*$/, '') || 'empresa.com'}\`).
-
-### Option B: Traditional cPanel / Shared Hosting
-1. Log in to your cPanel File Manager.
-2. Navigate to \`public_html\`.
-3. Upload \`index.html\` (or rename any of the 3 models to \`index.html\`).
-4. Done! The landing page loads instantly with zero dependencies.
-
-## 🤖 TechFlow.cloud AI Chatbot Automation:
-Every HTML file in this package has a pre-configured AI Chat integration block demarcated by:
-\`\`\`html
-<!-- <<começa aqui>> -->
-<!-- SCRIPT DO SEU CHAT TECHFLOW.CLOUD -->
-<!-- <<termina aqui>> -->
-\`\`\`
-You can easily automate inserting or updating client-specific AI Chatbot snippets using regex or string replacement between \`<<começa aqui>>\` and \`<<termina aqui>>\`.
-
----
-⚡ Engineered with Pure HTML5 + Tailwind CSS + Lucide Icons + Google Maps Verified Schema
+## Source Data Attribution
+Public listing attributes originate from ${lead.sourceProvider || 'Google Places API (New)'} and remain subject to provider terms.
 `;
   zip.file('README_DEPLOY.md', readmeContent);
 
-  // Generate ZIP Blob and trigger download
   const content = await zip.generateAsync({ type: 'blob' });
-  const url = URL.createObjectURL(content);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${leadSlug}_Complete_Landing_Pages_Package.zip`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  triggerBrowserFileDownload(content, `${leadSlug}_TechFlow_Package.zip`, 'application/zip');
 }

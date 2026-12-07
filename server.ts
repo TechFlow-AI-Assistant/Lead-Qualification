@@ -1,11 +1,13 @@
-import express, { Request, Response } from "express";
+import express, { Request, Response, NextFunction } from "express";
+import http from "http";
 import path from "path";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 import * as cheerio from "cheerio";
 import twilio from "twilio";
-import { Lead, PageSpeedAudit, GeneratedLandingPagesData, PitchProposal, SearchFilters, ModelAuditBenchmark } from "./src/types";
-import { analyzePhoneNumber } from "./src/utils/phoneValidator";
+import { requireFirebaseAuth, AuthenticatedRequest } from "./serverAuth";
+import { Lead, PageSpeedAudit, GeneratedLandingPagesData, PitchProposal, SearchFilters, ModelAuditBenchmark, OutreachLanguage } from "./src/types";
+import { analyzePhoneNumber, generateOutreachDrafts } from "./src/utils/phoneValidator";
 import {
   detectDetailedTradeSpecialization,
   getCuratedNichePhotos,
@@ -14,8 +16,25 @@ import {
   DetectedTrade
 } from "./src/utils/nicheIntelligence";
 
+function resolveServerPort(): number {
+  for (let i = 0; i < process.argv.length; i++) {
+    const arg = process.argv[i];
+    if (arg === "--port" && process.argv[i + 1]) {
+      const parsed = Number(process.argv[i + 1]);
+      if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    } else if (arg.startsWith("--port=")) {
+      const parsed = Number(arg.slice("--port=".length));
+      if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    }
+  }
+  if (process.env.NODE_ENV !== "production") {
+    return 3000;
+  }
+  return Number(process.env.PORT) || 3000;
+}
+
 const app = express();
-const PORT = 3000;
+const PORT = resolveServerPort();
 
 app.use(express.json({ limit: "10mb" }));
 
@@ -64,412 +83,440 @@ function getGeminiClient(): GoogleGenAI | null {
   });
 }
 
-// In-memory set of previously returned lead signatures to guarantee anti-duplication
-const globalServedLeadSignatures = new Set<string>();
-
-// High-fidelity curated place database archetypes to combine with live search
-const USA_CITY_DATA: Record<string, { areaCode: string; state: string; zip: string; neighborhoods: string[]; streets: string[] }> = {
-  "Miami": { areaCode: "305", state: "FL", zip: "33131", neighborhoods: ["Brickell", "Downtown", "Wynwood", "Coral Gables", "Coconut Grove", "South Beach", "Doral", "Design District", "Edgewater", "Aventura"], streets: ["Brickell Ave", "Biscayne Blvd", "Coral Way", "Ponce de Leon Blvd", "Collins Ave", "Ocean Dr", "NW 36th St", "SW 8th St", "Grand Ave"] },
-  "Orlando": { areaCode: "407", state: "FL", zip: "32801", neighborhoods: ["Downtown", "Lake Eola Heights", "Winter Park", "Doctor Phillips", "Baldwin Park", "Thornton Park", "Lake Nona", "Metrowest"], streets: ["Orange Ave", "Sand Lake Rd", "International Dr", "Colonial Dr", "Conroy Rd", "Park Ave", "Kirkman Rd"] },
-  "New York": { areaCode: "212", state: "NY", zip: "10001", neighborhoods: ["Manhattan", "SoHo", "Tribeca", "Upper East Side", "Upper West Side", "Williamsburg", "Chelsea", "Flatiron", "DUMBO", "Midtown"], streets: ["Lexington Ave", "Fifth Ave", "Broadway", "Madison Ave", "Park Ave", "7th Ave", "Wall St", "34th St", "Amsterdam Ave"] },
-  "Los Angeles": { areaCode: "310", state: "CA", zip: "90210", neighborhoods: ["Beverly Hills", "Santa Monica", "West Hollywood", "Downtown LA", "Culver City", "Silver Lake", "Brentwood", "Venice", "Pasadena", "Bel Air"], streets: ["Wilshire Blvd", "Sunset Blvd", "Santa Monica Blvd", "Ventura Blvd", "Rodeo Dr", "Olympic Blvd", "La Cienega Blvd", "Hollywood Blvd"] },
-  "Houston": { areaCode: "713", state: "TX", zip: "77002", neighborhoods: ["The Heights", "Montrose", "River Oaks", "Downtown", "Galleria", "Memorial", "Midtown", "Rice Village"], streets: ["Westheimer Rd", "Post Oak Blvd", "Kirby Dr", "Montrose Blvd", "Washington Ave", "Memorial Dr", "Main St"] },
-  "Chicago": { areaCode: "312", state: "IL", zip: "60601", neighborhoods: ["River North", "The Loop", "Lincoln Park", "West Loop", "Gold Coast", "Wicker Park", "Streeterville", "Fulton Market"], streets: ["Michigan Ave", "State St", "Wacker Dr", "Clark St", "Halsted St", "Lincoln Ave", "Grand Ave"] },
-  "Austin": { areaCode: "512", state: "TX", zip: "78701", neighborhoods: ["Downtown", "South Congress", "East Austin", "Zilker", "Domain", "Barton Hills", "Tarrytown", "Clarksville"], streets: ["Congress Ave", "Lamar Blvd", "Guadalupe St", "Barton Springs Rd", "6th St", "Burnet Rd"] },
-  "San Francisco": { areaCode: "415", state: "CA", zip: "94102", neighborhoods: ["Financial District", "SoMa", "Marina", "Mission District", "Pacific Heights", "Nob Hill", "Russian Hill", "Presidio"], streets: ["Market St", "Mission St", "Geary Blvd", "Montgomery St", "California St", "Columbus Ave"] },
-  "Dallas": { areaCode: "214", state: "TX", zip: "75201", neighborhoods: ["Uptown", "Downtown", "Highland Park", "Deep Ellum", "Bishop Arts District", "Oak Lawn", "Preston Hollow"], streets: ["McKinney Ave", "Ross Ave", "Oak Lawn Ave", "Petal St", "Commerce St", "Preston Rd", "Main St", "Greenville Ave", "Arapaho Rd", "Northwest Hwy"] },
-  "Atlanta": { areaCode: "404", state: "GA", zip: "30303", neighborhoods: ["Buckhead", "Midtown", "Inman Park", "Virginia Highland", "Old Fourth Ward", "Downtown", "Decatur"], streets: ["Peachtree St", "Piedmont Ave", "Lenox Rd", "Paces Ferry Rd", "Northside Pkwy", "Roswell Rd"] },
-  "Las Vegas": { areaCode: "702", state: "NV", zip: "89101", neighborhoods: ["Summerlin", "Downtown", "The Strip", "Henderson", "Spring Valley", "Green Valley", "Centennial Hills"], streets: ["S Las Vegas Blvd", "W Sahara Ave", "E Charleston Blvd", "W Flamingo Rd", "S Rainbow Blvd", "E Tropicana Ave", "S Eastern Ave", "W Spring Mountain Rd", "S Valley View Blvd", "E Post Rd"] },
-  "Boston": { areaCode: "617", state: "MA", zip: "02108", neighborhoods: ["Back Bay", "Beacon Hill", "Seaport District", "South End", "Cambridge", "North End", "Fenway"], streets: ["Boylston St", "Newbury St", "Commonwealth Ave", "Beacon St", "Tremont St", "Cambridge St"] },
-  "Tampa": { areaCode: "813", state: "FL", zip: "33602", neighborhoods: ["Hyde Park", "Downtown", "Ybor City", "Channelside", "Davis Islands", "Tampa Heights", "Westshore"], streets: ["Bayshore Blvd", "Kennedy Blvd", "Dale Mabry Hwy", "Ashley Dr", "Boy Scout Blvd"] },
-  "Seattle": { areaCode: "206", state: "WA", zip: "98101", neighborhoods: ["Capitol Hill", "Downtown", "Ballard", "Fremont", "Queen Anne", "South Lake Union", "Belltown"], streets: ["Pike St", "Pine St", "Westlake Ave", "4th Ave", "1st Ave", "Mercer St", "Olive Way"] },
-  "San Diego": { areaCode: "619", state: "CA", zip: "92101", neighborhoods: ["La Jolla", "Gaslamp Quarter", "Little Italy", "North Park", "Pacific Beach", "Coronado", "Hillcrest"], streets: ["Girard Ave", "Prospect St", "5th Ave", "Broadway", "Mission Blvd", "Garnet Ave"] },
-  "Phoenix": { areaCode: "480", state: "AZ", zip: "85001", neighborhoods: ["Scottsdale", "Paradise Valley", "Downtown", "Arcadia", "Biltmore", "Camelback", "Tempe"], streets: ["Camelback Rd", "Scottsdale Rd", "Central Ave", "Indian School Rd", "Shea Blvd", "Hayden Rd"] }
-};
-
-const BRAZIL_CITY_DATA: Record<string, { ddd: string; state: string; neighborhoods: string[]; streets: string[] }> = {
-  "São Paulo": { ddd: "11", state: "SP", neighborhoods: ["Moema", "Itaim Bibi", "Pinheiros", "Vila Mariana", "Jardins", "Santana", "Tatuapé", "Perdizes", "Morumbi", "Bela Vista"], streets: ["Av. Paulista", "Av. Brigadeiro Faria Lima", "Rua Oscar Freire", "Av. Rebouças", "Rua Augusta", "Av. Santo Amaro", "Av. Ibirapuera", "Alameda Santos"] },
-  "Rio de Janeiro": { ddd: "21", state: "RJ", neighborhoods: ["Barra da Tijuca", "Copacabana", "Ipanema", "Leblon", "Botafogo", "Tijuca", "Flamengo", "Recreio dos Bandeirantes"], streets: ["Av. Atlântica", "Av. Vieira Souto", "Av. das Américas", "Rua Visconde de Pirajá", "Rua Barata Ribeiro", "Av. Delfim Moreira"] },
-  "Belo Horizonte": { ddd: "31", state: "MG", neighborhoods: ["Savassi", "Lourdes", "Funcionários", "Buritis", "Belvedere", "Anchieta", "Sion", "Pampulha"], streets: ["Av. Afonso Pena", "Av. do Contorno", "Rua da Bahia", "Av. Cristóvão Colombo", "Av. Getúlio Vargas"] },
-  "Curitiba": { ddd: "41", state: "PR", neighborhoods: ["Batel", "Bigorrilho", "Água Verde", "Ecoville", "Juvevê", "Cabral", "Mercês", "Santa Felicidade"], streets: ["Av. Batel", "Rua XV de Novembro", "Av. Sete de Setembro", "Rua Comendador Araújo", "Av. Cândido de Abreu"] },
-  "Porto Alegre": { ddd: "51", state: "RS", neighborhoods: ["Moinhos de Vento", "Bela Vista", "Petrópolis", "Menino Deus", "Três Figueiras", "Mont'Serrat"], streets: ["Rua Padre Chagas", "Av. Goethe", "Av. Carlos Gomes", "Av. Ipiranga", "Rua 24 de Outubro"] },
-  "Brasília": { ddd: "61", state: "DF", neighborhoods: ["Asa Sul", "Asa Norte", "Lago Sul", "Lago Norte", "Sudoeste", "Noroeste", "Águas Claras"], streets: ["Setor Comercial Sul", "Setor Hoteleiro Norte", "Setor de Mansões", "SHIS QI 05", "CLS 405"] },
-  "Salvador": { ddd: "71", state: "BA", neighborhoods: ["Pituba", "Itaigara", "Barra", "Caminho das Árvores", "Graça", "Rio Vermelho", "Ondina"], streets: ["Av. Tancredo Neves", "Av. Manoel Dias da Silva", "Av. Oceânica", "Av. Paulo VI", "Rua das Rosas"] },
-  "Fortaleza": { ddd: "85", state: "CE", neighborhoods: ["Aldeota", "Meireles", "Cocó", "Papicu", "Dionísio Torres", "Varjota"], streets: ["Av. Beira Mar", "Av. Dom Luís", "Av. Santos Dumont", "Av. Desembargador Moreira"] },
-  "Recife": { ddd: "81", state: "PE", neighborhoods: ["Boa Viagem", "Graças", "Espinheiro", "Casa Forte", "Pina", "Madalena"], streets: ["Av. Boa Viagem", "Av. Conselheiro Aguiar", "Av. Domingos Ferreira", "Rua da Aurora"] },
-  "Goiânia": { ddd: "62", state: "GO", neighborhoods: ["Setor Bueno", "Setor Marista", "Setor Oeste", "Jardim Goiás", "Alto da Glória"], streets: ["Av. T-9", "Av. 85", "Av. 136", "Alameda Ricardo Paranhos", "Av. República do Líbano"] },
-  "Campinas": { ddd: "19", state: "SP", neighborhoods: ["Cambuí", "Nova Campinas", "Taquaral", "Barão Geraldo", "Guanabara"], streets: ["Av. Júlio de Mesquita", "Rua Coronel Quirino", "Av. José de Souza Campos", "Av. Barão de Itapura"] },
-  "Florianópolis": { ddd: "48", state: "SC", neighborhoods: ["Agronômica", "Centro", "Jurerê Internacional", "Lagoa da Conceição", "Itacorubi", "Cacupé"], streets: ["Av. Beira Mar Norte", "Av. dos Búzios", "Rodovia SC-401", "Rua Bocaiúva"] },
-};
-
-const CATEGORY_NAMES_MAP: Record<string, {
-  enTitle: string;
-  ptTitle: string;
-  prefixesEn: string[];
-  suffixesEn: string[];
-  prefixesPt: string[];
-  suffixesPt: string[];
-  servicesEn: string[];
-  servicesPt: string[];
-  domainTypes: string[];
-}> = {
-  "HVAC & Home Services": {
-    enTitle: "HVAC & Home Services",
-    ptTitle: "Climatização, Ar Condicionado & HVAC",
-    prefixesEn: ["Apex Air", "Comfort Pro", "Summit Climate", "Precision HVAC", "Desert Springs Air", "CoolAir Pro", "Titan Climate", "Evergreen Air", "Paramount HVAC", "Reliable Climate", "PureAir Systems"],
-    suffixesEn: ["HVAC & Air Services", "Heating & Air Conditioning", "AC Repair & Climate", "Climate Control Solutions", "Heating & Cooling Co.", "HVAC Services & Repair", "Air Specialists"],
-    prefixesPt: ["Clima Prime", "Ar & Conforto", "Master Frio", "Top Clima", "Doutor do Ar", "Apex Climatização", "Refri Engenharia", "Titan HVAC", "Mega Clima"],
-    suffixesPt: ["Climatização & Ar Condicionado", "Refrigeração & Aquecimento", "Manutenção e Instalação de AC", "Engenharia Térmica", "Soluções em Climatização"],
-    servicesEn: ["24/7 Emergency AC & Heating Repair", "Complete HVAC System Installation & SEER2 Replacement", "Ductwork Cleaning & Indoor Air Quality", "Preventative Maintenance & Seasonal Tune-Up", "Commercial Refrigeration & Rooftop Units"],
-    servicesPt: ["Instalação de Ar Condicionado Split e VRF", "Manutenção Preventiva e Higienização PMOC", "Conserto de Emergência 24h", "Projetos de Climatização Comercial", "Dutos e Qualidade do Ar"],
-    domainTypes: ["hvac", "airconditioning", "heatingcooling", "climate", "coolair", "airpros"]
-  },
-  "Dental Clinic & Orthodontics": {
-    enTitle: "Dental Clinic & Orthodontics",
-    ptTitle: "Clínica Odontológica & Ortodontia",
-    prefixesEn: ["Apex", "Summit", "Premier", "Elite", "Signature", "Beacon", "Vanguard", "Modern", "Radiant", "SmileCraft"],
-    suffixesEn: ["Dental Group", "Cosmetic Dentistry", "Dental Studio", "Smile Specialists", "Dental Care", "Implant & Orthodontics", "Aesthetics"],
-    prefixesPt: ["Odonto", "Implante", "Oral", "Sorriso", "Clínica Integrada", "Estética Dental", "Prime", "Excelência", "Ateliê do Sorriso"],
-    suffixesPt: ["Odontologia", "Dental Studio", "Prime", "VIP", "Harmonização & Implantes", "Especialistas", "Odonto Group", "Care"],
-    servicesEn: ["Dental Implants & All-on-4", "Invisalign & Clear Aligners", "Porcelain Veneers & Smile Makeover", "Laser Teeth Whitening", "Sedation & Gentle Dentistry"],
-    servicesPt: ["Implantes Dentários", "Invisalign & Ortodontia", "Harmonização Facial", "Facetas de Resina/Porcelana", "Clareamento a Laser"],
-    domainTypes: ["dental", "smiles", "teeth", "clinic", "implants"]
-  },
-  "Law Firm & Attorneys": {
-    enTitle: "Law Firm & Attorneys",
-    ptTitle: "Escritório de Advocacia",
-    prefixesEn: ["Vanguard", "Summit", "Beacon", "Sterling &", "Morgan &", "Pierce,", "Goldman &", "Pinnacle", "Liberty", "Justice"],
-    suffixesEn: ["Law Group", "Attorneys at Law", "Legal Advisors", "Trial Lawyers", "Law Firm PLLC", "Partners & Associates"],
-    prefixesPt: ["Advocacia", "Sociedade de Advogados", "Mattos &", "Carvalho,", "Ribeiro &", "Oliveira,", "Silva &", "Vanguard"],
-    suffixesPt: ["Advogados Associados", "Direito & Negócios", "Consultoria Jurídica", "Law Firm", "Advocacia Estratégica"],
-    servicesEn: ["Personal Injury & Car Accidents", "Immigration & Green Cards", "Business Litigation & Contracts", "Estate Planning & Asset Protection", "Real Estate Law"],
-    servicesPt: ["Direito Tributário", "Direito Trabalhista Empresarial", "Direito de Família & Sucessões", "Contratos & Fusões", "Proteção Patrimonial"],
-    domainTypes: ["law", "legal", "attorneys", "advocates", "lawfirm"]
-  },
-  "Real Estate Agency & Realtors": {
-    enTitle: "Real Estate Agency & Realtors",
-    ptTitle: "Imobiliária & Corretores",
-    prefixesEn: ["Prime", "The Agency", "Exclusive", "Summit", "Beacon", "Vanguard", "Select", "Opulence", "Sotheby's", "Pinnacle"],
-    suffixesEn: ["Luxury Real Estate", "Properties Group", "Realty & Investments", "Estates International", "Brokers", "Advisors"],
-    prefixesPt: ["Prime", "Exclusive", "Nobre", "Vanguard", "Select", "Urban", "Horizonte", "Capital", "Metrópole"],
-    suffixesPt: ["Imóveis de Alto Padrão", "Real Estate", "Consultoria Imobiliária", "Negócios Imobiliários", "Propriedades"],
-    servicesEn: ["Luxury Waterfront Homes", "New Development Pre-Construction", "Commercial & Multi-Family Investments", "Private Property Management", "Relocation Concierge"],
-    servicesPt: ["Venda de Imóveis Alto Padrão", "Lançamentos e Empreendimentos", "Avaliação Pericial", "Locação Corporativa"],
-    domainTypes: ["realty", "properties", "luxuryhomes", "estates", "realestate"]
-  },
-  "Cosmetic Clinic & Med Spa": {
-    enTitle: "Cosmetic Clinic & Med Spa",
-    ptTitle: "Clínica de Estética & Dermatologia",
-    prefixesEn: ["Luxe Glow", "Aura", "Pure Skin", "Radiance", "Bella", "Sculpt", "Derma", "Oasis", "Vivre", "Nuance"],
-    suffixesEn: ["Med Spa & Laser", "Aesthetics Clinic", "Cosmetic Dermatology", "Wellness & Body Bar", "Skin Studio", "Beauty Lounge"],
-    prefixesPt: ["Clínica", "Espaço", "Atelier", "Instituto", "Harmonia", "Derma", "Bella", "Luxe", "Sculpt"],
-    suffixesPt: ["Estética Avançada", "Dermatologia & Laser", "Beauty & Body", "Spa & Wellness", "Rejuvenescimento"],
-    servicesEn: ["Botox, Dysport & Dermal Fillers", "Laser Hair Removal & Morpheus8", "Body Contouring & Emsculpt", "HydraFacial & Chemical Peels", "IV Hydration & Anti-Aging"],
-    servicesPt: ["Botox & Preenchimentos", "Bioestimuladores de Colágeno", "Lipo sem Cortes / Ultraformer", "Protocolos Anti-Aging"],
-    domainTypes: ["medspa", "aesthetics", "beauty", "skin", "glow"]
-  },
-  "Roofing & Construction": {
-    enTitle: "Roofing & Construction",
-    ptTitle: "Construção Civil & Reformas",
-    prefixesEn: ["Apex", "Paramount", "Titan", "Precision", "Summit", "Master", "Reliable", "Everlast", "ProCraft", "Vanguard"],
-    suffixesEn: ["Roofing & Solar", "Roofing & Gutters", "Custom Remodeling", "General Contractors", "Home Improvements", "Construction Services"],
-    prefixesPt: ["Construtora", "Engenharia", "Alpha", "Master", "Titan", "Vértice", "Apex", "Conceito"],
-    suffixesPt: ["Engenharia & Obras", "Projetos & Reformas", "Construções Premium", "Soluções Construtivas"],
-    servicesEn: ["Emergency Roof Replacement & Leak Repair", "Storm Damage & Insurance Claims", "Kitchen & Luxury Bathroom Remodels", "Impact Windows & Solar Shingles", "Commercial Roofing & Flat Roofs"],
-    servicesPt: ["Reformas Residenciais de Alto Padrão", "Construção Comercial", "Projetos Arquitetônicos", "Gerenciamento de Obras"],
-    domainTypes: ["roofing", "contractors", "builders", "remodeling", "roofpros"]
-  },
-  "Plumbing & Drain Services": {
-    enTitle: "Plumbing & Drain Services",
-    ptTitle: "Encanador & Desentupidora",
-    prefixesEn: ["Apex Plumbing", "Precision Pipe", "ProDrain", "Reliable Flow", "ClearWater", "Titan Plumbing", "Emergency Rooter", "Master Plumbers"],
-    suffixesEn: ["Plumbing & Drain", "Pipe Pros", "Emergency Plumbing Co.", "Rooter & Drain Service", "Plumbing Solutions"],
-    prefixesPt: ["SOS", "Master", "Hidro", "Desentupidora", "Dr. Cano", "Prime", "Líder"],
-    suffixesPt: ["Desentupidora & Encanamento", "Serviços Hidráulicos 24h", "Caça Vazamentos & Dutos", "Encanadores Especialistas"],
-    servicesEn: ["24/7 Emergency Leak & Pipe Repair", "Hydro Jetting & Clogged Drain Cleaning", "Tankless Water Heater Installation", "Sewer Line Video Inspection & Repair", "Whole-Home Repiping & Fixtures"],
-    servicesPt: ["Desentupimento 24 Horas", "Caça Vazamento Eletrônico", "Troca e Reparo de Encanamento", "Instalação de Aquecedores e Metais"],
-    domainTypes: ["plumbing", "drainpros", "pipefix", "leakrepair", "plumber"]
-  },
-  "Fine Dining & Restaurants": {
-    enTitle: "Fine Dining & Restaurants",
-    ptTitle: "Restaurante & Gastronomia",
-    prefixesEn: ["Prime Cut", "The Capital", "Bistro", "Osteria", "Le Petit", "Velvet", "Terraza", "Ember & Oak", "L'Ami"],
-    suffixesEn: ["Steakhouse & Lounge", "Contemporary Kitchen", "Fine Dining Bar", "Gourmet Experience", "Boutique Grill", "Culinary Room"],
-    prefixesPt: ["Bistrô", "Restaurante", "Trattoria", "Gourmet", "Casa", "Espaço", "Terraço", "Le", "Empório"],
-    suffixesPt: ["Gastronomia Contemporânea", "Cozinha Autoral", "Steakhouse Prime", "Culinária Internacional", "Lounge Bar"],
-    servicesEn: ["Dry-Aged Wagyu & Prime Steaks", "Handcrafted Cocktails & Sommelier Wine List", "Private VIP Dining & Corporate Events", "Chef's Tasting Menu", "Live Jazz & Patio Seating"],
-    servicesPt: ["Almoço Executivo", "Jantar à la Carte", "Eventos & Reservas VIP", "Menu Degustação", "Carta de Vinhos Premiada"],
-    domainTypes: ["dining", "steakhouse", "bistro", "restaurant", "grill"]
-  },
-  "Fitness Center & Crossfit": {
-    enTitle: "Fitness Center & Crossfit",
-    ptTitle: "Academia & Studio Fitness",
-    prefixesEn: ["Pulse", "Velocity", "Core & Form", "Iron", "Peak", "Elevate", "Titan", "Reformer", "Zenith"],
-    suffixesEn: ["Pilates & Reformer Lab", "Boutique Gym & HIIT", "Strength & Performance", "Crossfit & Fitness", "Fitness Club"],
-    prefixesPt: ["Studio", "Cross", "Iron", "Velocity", "Pulse", "Peak", "Titan", "Nexus"],
-    suffixesPt: ["Fitness & Performance", "Treinamento Personalizado", "Cross Training", "Wellness Club", "Boutique Gym"],
-    servicesEn: ["Reformer Pilates Small Groups", "1-on-1 Elite Personal Training", "High-Intensity Functional Circuits", "Body Composition 3D Scans", "Custom Nutrition Coaching"],
-    servicesPt: ["Personal Trainer Dedicado", "Musculação & Hipertrofia", "Aulas Coletivas & Spinning", "Avaliação Bioimpedância 3D"],
-    domainTypes: ["fitness", "pilates", "gym", "studio", "fit"]
-  },
-  "Veterinary Hospital & Pet Care": {
-    enTitle: "Veterinary Hospital & Pet Care",
-    ptTitle: "Hospital Veterinário & Pet Shop",
-    prefixesEn: ["Paws & Whiskers", "Beacon Hill", "Affectionate", "Vanguard", "Metro", "Angel Pet", "CareVet", "Sunrise"],
-    suffixesEn: ["Animal Hospital 24/7", "Veterinary Center & Surgery", "Pet Resort & Spa", "Emergency Vet Clinic", "Animal Wellness"],
-    prefixesPt: ["Pet", "Vet", "Amigo Pet", "Cão & Gato", "Hospital Veterinário", "Clínica", "Mundo Animal"],
-    suffixesPt: ["Veterinária 24 Horas", "Pet Care & Estética", "Centro de Diagnóstico Animal", "Pet Boutique"],
-    servicesEn: ["24/7 Emergency Veterinary Care", "Advanced Pet Surgery & Digital X-Rays", "Preventative Wellness & Vaccinations", "Luxury Dog Hotel & Grooming Spa", "Dental Care for Cats & Dogs"],
-    servicesPt: ["Consultas Veterinárias & Vacinas", "Cirurgias & Internação 24h", "Banho & Tosa Especializado", "Exames de Imagem & Laboratório"],
-    domainTypes: ["vet", "animalhospital", "petcare", "petclinic", "paws"]
-  },
-  "Accounting & Wealth Advisory": {
-    enTitle: "Accounting & Wealth Advisory",
-    ptTitle: "Contabilidade & Gestão Financeira",
-    prefixesEn: ["Apex", "Summit", "Beacon", "Sterling", "Vanguard", "Pinnacle", "Strategic", "Benchmark", "TrueNorth"],
-    suffixesEn: ["CPA & Advisors", "Tax Strategy Group", "Wealth Partners", "Accounting & CFO Solutions", "Financial Advisory"],
-    prefixesPt: ["Exata", "Ápice", "Foco", "Conectar", "Valor", "Meta", "Direct", "Prisma"],
-    suffixesPt: ["Contabilidade Digital", "Consultoria Tributária", "Assessoria Contábil", "BPO Financeiro"],
-    servicesEn: ["High-Income Tax Strategy & IRS Relief", "Corporate Entity Structuring & LLCs", "Fractional CFO & Bookkeeping", "Audit Defense & International Tax", "Retirement & Wealth Protection"],
-    servicesPt: ["Abertura de Empresas Rápida", "Planejamento Tributário & Elisão", "BPO Financeiro Completo", "Folha de Pagamento & RH"],
-    domainTypes: ["cpa", "tax", "accounting", "advisors", "wealth"]
-  },
-  "Auto Repair & Body Shop": {
-    enTitle: "Auto Repair & Body Shop",
-    ptTitle: "Auto Center & Mecânica",
-    prefixesEn: ["Apex", "Signature", "Precision", "Velocity", "Pit Stop", "Grand Prix", "Ceramic Pro", "MasterTech"],
-    suffixesEn: ["Auto Detailing & Ceramic", "Luxury Auto Repair", "Motorsports & Tuning", "European Auto Specialists", "Collision & Paint"],
-    prefixesPt: ["Auto Center", "Garage", "Mecânica", "Turbo", "Pit Stop", "Precision", "Master"],
-    suffixesPt: ["Performance & Manutenção", "Serviços Automotivos", "Injeção Eletrônica & Câmbio", "Especializada"],
-    servicesEn: ["Ceramic Coating & Paint Protection Film (PPF)", "European Car Specialist (BMW/Porsche/Benz)", "Full Synthetic Oil & Brakes Service", "Computerized Diagnostics & Tuning", "Interior Steam & Leather Restoration"],
-    servicesPt: ["Revisão Preventiva Completa", "Diagnóstico Computadorizado", "Alinhamento 3D & Pneus", "Manutenção de Câmbio Automático"],
-    domainTypes: ["autodetailing", "autorepair", "motors", "garage", "ceramic"]
-  }
-};
-
-// Robust, fail-safe category matcher that NEVER produces mismatched niches
-function getCategoryConfig(filterCategory: string, isUS: boolean) {
-  const norm = (filterCategory || "").toLowerCase().trim();
-
-  // 1. Direct exact or substring map lookup
-  for (const [key, config] of Object.entries(CATEGORY_NAMES_MAP)) {
-    const k = key.toLowerCase();
-    const en = config.enTitle.toLowerCase();
-    const pt = config.ptTitle.toLowerCase();
-    if (k === norm || en === norm || pt === norm || norm.includes(k) || k.includes(norm) || norm.includes(en) || norm.includes(pt)) {
-      return config;
-    }
-  }
-
-  // 2. Keyword & Token matcher
-  if (norm.includes("hvac") || norm.includes("air") || norm.includes("clima") || norm.includes("heating") || norm.includes("cooling") || norm.includes("refrigera") || norm.includes("ar condicionado") || norm.includes("ventilat")) {
-    return CATEGORY_NAMES_MAP["HVAC & Home Services"];
-  }
-  if (norm.includes("dent") || norm.includes("odonto") || norm.includes("teeth") || norm.includes("smile") || norm.includes("sorriso") || norm.includes("invisalign") || norm.includes("implant")) {
-    return CATEGORY_NAMES_MAP["Dental Clinic & Orthodontics"];
-  }
-  if (norm.includes("law") || norm.includes("advog") || norm.includes("legal") || norm.includes("attorney") || norm.includes("jurid") || norm.includes("injury")) {
-    return CATEGORY_NAMES_MAP["Law Firm & Attorneys"];
-  }
-  if (norm.includes("realt") || norm.includes("imob") || norm.includes("estate") || norm.includes("corretor") || norm.includes("imove")) {
-    return CATEGORY_NAMES_MAP["Real Estate Agency & Realtors"];
-  }
-  if (norm.includes("spa") || norm.includes("estet") || norm.includes("derma") || norm.includes("botox") || norm.includes("cosmetic") || norm.includes("skin") || norm.includes("pele")) {
-    return CATEGORY_NAMES_MAP["Cosmetic Clinic & Med Spa"];
-  }
-  if (norm.includes("roof") || norm.includes("telhad") || norm.includes("calha") || norm.includes("reforma") || norm.includes("construp") || norm.includes("construct") || norm.includes("builder") || norm.includes("engenh")) {
-    return CATEGORY_NAMES_MAP["Roofing & Construction"];
-  }
-  if (norm.includes("plumb") || norm.includes("encan") || norm.includes("desentup") || norm.includes("pipe") || norm.includes("drain") || norm.includes("vazament") || norm.includes("hidraul")) {
-    return CATEGORY_NAMES_MAP["Plumbing & Drain Services"];
-  }
-  if (norm.includes("restaur") || norm.includes("dining") || norm.includes("food") || norm.includes("gastr") || norm.includes("steak") || norm.includes("bistro") || norm.includes("culin")) {
-    return CATEGORY_NAMES_MAP["Fine Dining & Restaurants"];
-  }
-  if (norm.includes("fit") || norm.includes("gym") || norm.includes("academ") || norm.includes("crossfit") || norm.includes("pilates") || norm.includes("treino") || norm.includes("personal")) {
-    return CATEGORY_NAMES_MAP["Fitness Center & Crossfit"];
-  }
-  if (norm.includes("vet") || norm.includes("pet") || norm.includes("animal") || norm.includes("cao") || norm.includes("gato") || norm.includes("dog")) {
-    return CATEGORY_NAMES_MAP["Veterinary Hospital & Pet Care"];
-  }
-  if (norm.includes("cpa") || norm.includes("tax") || norm.includes("contab") || norm.includes("account") || norm.includes("financ") || norm.includes("fiscal")) {
-    return CATEGORY_NAMES_MAP["Accounting & Wealth Advisory"];
-  }
-  if (norm.includes("auto") || norm.includes("mecan") || norm.includes("mechanic") || norm.includes("car") || norm.includes("oficina") || norm.includes("detail") || norm.includes("veicul")) {
-    return CATEGORY_NAMES_MAP["Auto Repair & Body Shop"];
-  }
-
-  // 3. Dynamic custom niche generator (never falls back to an unrelated category)
-  const cleanTerm = filterCategory.trim() || (isUS ? "Professional Services" : "Serviços Profissionais");
-  return {
-    enTitle: cleanTerm,
-    ptTitle: cleanTerm,
-    prefixesEn: ["Apex", "Summit", "Premier", "Elite", "Signature", "Vanguard", "Precision", "Master"],
-    suffixesEn: [cleanTerm, `${cleanTerm} Specialists`, `${cleanTerm} Group`, `${cleanTerm} Experts`, `${cleanTerm} Co.`, `Pro ${cleanTerm}`],
-    prefixesPt: ["Master", "Prime", "Elite", "Vanguard", "Excelência", "Líder", "Central"],
-    suffixesPt: [cleanTerm, `Especialistas em ${cleanTerm}`, `Grupo ${cleanTerm}`, `Soluções em ${cleanTerm}`],
-    servicesEn: [`Premium ${cleanTerm} Services`, `Emergency 24/7 ${cleanTerm}`, `Certified & Insured Specialists`, `High-Performance ${cleanTerm}`, `Bespoke Consultation & Quote`],
-    servicesPt: [`Serviços Especializados de ${cleanTerm}`, `Atendimento com Garantia`, `Profissionais Certificados`, `Consultoria e Orçamento Sob Medida`],
-    domainTypes: ["pro", "specialists", "experts", "group", "solutions"]
-  };
-}
-
-
-
-async function runPageSpeedAudit(targetUrl: string, country: string, language: string): Promise<any> {
-  const isUS = !country || country.toUpperCase() === 'USA';
-  const urlParams = new URLSearchParams({
-    url: targetUrl,
-    key: process.env.GOOGLE_MAPS_API_KEY || process.env.GEMINI_API_KEY || "",
-    strategy: 'mobile',
-    category: ['performance', 'seo', 'accessibility', 'best-practices'].join(',')
-  });
-  
+function isSafePublicHttpUrl(rawUrl: string): { valid: boolean; normalizedUrl: string; reason?: string } {
   try {
-    const res = await fetch(`https://www.googleapis.com/pagespeedonline/v5/runPagespeed?${urlParams.toString()}`);
-    if (res.ok) {
-      const data = await res.json();
-      const lighthouse = data.lighthouseResult;
-      
-      return {
-        url: targetUrl,
-        analyzedAt: new Date().toISOString(),
-        strategy: 'mobile',
-        scores: {
-          performance: Math.round((lighthouse?.categories?.performance?.score || 0.3) * 100),
-          seo: Math.round((lighthouse?.categories?.seo?.score || 0.6) * 100),
-          accessibility: Math.round((lighthouse?.categories?.accessibility?.score || 0.6) * 100),
-          bestPractices: Math.round((lighthouse?.categories?.['best-practices']?.score || 0.6) * 100)
-        },
-        coreWebVitals: {
-          lcp: { value: (lighthouse?.audits?.['largest-contentful-paint']?.displayValue || "4.2s"), status: "poor" },
-          fcp: { value: (lighthouse?.audits?.['first-contentful-paint']?.displayValue || "2.1s"), status: "poor" },
-          cls: { value: (lighthouse?.audits?.['cumulative-layout-shift']?.displayValue || "0.15"), status: "needs-improvement" },
-          tbt: { value: (lighthouse?.audits?.['total-blocking-time']?.displayValue || "450ms"), status: "poor" },
-          speedIndex: { value: (lighthouse?.audits?.['speed-index']?.displayValue || "5.1s"), status: "poor" },
-          ttfb: { value: (lighthouse?.audits?.['server-response-time']?.displayValue || "1.2s"), status: "poor" }
-        },
-        speedComparison: {
-          currentLoadTime: lighthouse?.audits?.['largest-contentful-paint']?.displayValue || "4.2s",
-          potentialLoadTime: "0.8s",
-          speedBoostMultiplier: "5.2x"
-        },
-        estimatedConversionLossPercent: 42,
-        estimatedMonthlyRevenueLost: 2500,
-
-        diagnostics: [
-          {
-            id: 'render-blocking-resources',
-            title: 'Recursos bloqueadores de renderização',
-            description: 'Scripts e CSS estão atrasando o primeiro desenho da página.',
-            impact: 'critical',
-            category: 'performance',
-            recommendation: 'Use o modelo UAU (arquitetura sem bloqueios).',
-            savings: '1.2s'
-          },
-          {
-            id: 'unused-javascript',
-            title: 'JavaScript não utilizado',
-            description: 'Pacotes pesados estão travando a thread principal no mobile.',
-            impact: 'high',
-            category: 'performance',
-            recommendation: 'Substitua por React minimalista (Incluso no UAU).',
-            savings: '0.8s'
-          },
-          {
-            id: 'unoptimized-images',
-            title: 'Imagens não otimizadas (Falta WebP)',
-            description: 'As imagens estão pesadas e consumindo banda desnecessária.',
-            impact: 'high',
-            category: 'performance',
-            recommendation: 'Implemente WebP e lazy-loading nativo.',
-            savings: '1.4MB'
-          }
-        ]
-      };
+    const withProtocol = /^https?:\/\//i.test(rawUrl.trim())
+      ? rawUrl.trim()
+      : `https://${rawUrl.trim()}`;
+    const parsed = new URL(withProtocol);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return { valid: false, normalizedUrl: "", reason: "Somente URLs http:// ou https:// são permitidas." };
     }
-  } catch (e) {
-    console.error("Pagespeed Error", e);
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === "localhost" ||
+      host === "0.0.0.0" ||
+      host === "::1" ||
+      host.endsWith(".local") ||
+      host.endsWith(".internal") ||
+      /^127\./.test(host) ||
+      /^10\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^169\.254\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
+    ) {
+      return { valid: false, normalizedUrl: "", reason: "Endereços internos/privados não são permitidos." };
+    }
+    if (!host.includes(".")) {
+      return { valid: false, normalizedUrl: "", reason: "Domínio público inválido." };
+    }
+    return { valid: true, normalizedUrl: parsed.toString() };
+  } catch {
+    return { valid: false, normalizedUrl: "", reason: "Formato de URL inválido." };
+  }
+}
+
+function mapAuditStatus(score: number | null | undefined): 'good' | 'needs-improvement' | 'poor' {
+  if (typeof score !== 'number') return 'poor';
+  if (score >= 0.9) return 'good';
+  if (score >= 0.5) return 'needs-improvement';
+  return 'poor';
+}
+
+function explainAuditConsequence(id: string): string {
+  switch (id) {
+    case 'render-blocking-resources':
+      return 'Scripts ou folhas de estilo bloqueiam a primeira pintura da página, atrasando a visualização inicial no celular.';
+    case 'unused-javascript':
+      return 'Código JavaScript não utilizado aumenta o tempo de download e processamento na CPU de aparelhos móveis.';
+    case 'unused-css-rules':
+      return 'Regras CSS sem uso elevam o volume transferido antes que o layout fique pronto.';
+    case 'uses-optimized-images':
+    case 'modern-image-formats':
+      return 'Imagens pesadas ou em formatos antigos ampliam o carregamento do elemento principal (LCP) em redes móveis.';
+    case 'offscreen-images':
+      return 'Imagens fora da tela inicial estão sendo carregadas imediatamente, competindo por banda com o conteúdo visível.';
+    case 'server-response-time':
+      return 'O servidor demorou para responder ao primeiro byte (TTFB), atrasando todo o restante da página.';
+    case 'uses-text-compression':
+      return 'Recursos de texto estão trafegando sem compressão (Gzip/Brotli), aumentando o tamanho da transferência.';
+    case 'uses-long-cache-ttl':
+      return 'Política de cache curta obriga visitantes recorrentes a baixarem arquivos estáticos repetidamente.';
+    case 'bootup-time':
+    case 'mainthread-work-breakdown':
+      return 'Execução prolongada na thread principal pode atrasar a resposta a toques e cliques do usuário.';
+    case 'dom-size':
+      return 'Árvore HTML muito extensa exige mais memória e tempo de renderização no navegador móvel.';
+    case 'redirects':
+      return 'Múltiplos redirecionamentos adicionam viagens extras de rede antes do carregamento da página.';
+    case 'meta-description':
+      return 'Ausência de meta description pode prejudicar a exibição resumida da página em mecanismos de busca.';
+    case 'document-title':
+      return 'Título ausente ou inadequado dificulta indexação e clareza na aba do navegador e nos buscadores.';
+    case 'viewport':
+      return 'Ausência de tag viewport adequada compromete a adaptação visual em telas móveis.';
+    default:
+      return 'Item apontado pela auditoria técnica Lighthouse como oportunidade de melhoria mensurável.';
+  }
+}
+
+class PageSpeedError extends Error {
+  statusCode: number;
+  errorCode: 'timeout' | 'blocked_403' | 'rate_limited_429' | 'server_5xx' | 'invalid_url' | 'error';
+
+  constructor(
+    message: string,
+    statusCode: number,
+    errorCode: 'timeout' | 'blocked_403' | 'rate_limited_429' | 'server_5xx' | 'invalid_url' | 'error'
+  ) {
+    super(message);
+    this.statusCode = statusCode;
+    this.errorCode = errorCode;
+  }
+}
+
+function parseRetryAfterMs(headerVal: string | null, fallbackMs: number): number {
+  if (!headerVal) return fallbackMs;
+  const trimmed = headerVal.trim();
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return Math.min(15000, Math.max(500, Math.round(seconds * 1000)));
+  }
+  const dateMs = Date.parse(trimmed);
+  if (Number.isFinite(dateMs)) {
+    const delta = dateMs - Date.now();
+    if (delta > 0) return Math.min(15000, Math.max(500, delta));
+  }
+  return fallbackMs;
+}
+
+async function runPageSpeedAudit(
+  targetUrl: string,
+  _country: string,
+  _language: string,
+  strategy: 'mobile' | 'desktop' = 'mobile'
+): Promise<PageSpeedAudit> {
+  const urlCheck = isSafePublicHttpUrl(targetUrl);
+  if (!urlCheck.valid) {
+    throw new PageSpeedError(urlCheck.reason || "URL inválida para auditoria PageSpeed.", 400, 'invalid_url');
+  }
+  const normalizedUrl = urlCheck.normalizedUrl;
+  const safeStrategy: 'mobile' | 'desktop' = strategy === 'desktop' ? 'desktop' : 'mobile';
+
+  const apiKey = process.env.GOOGLE_PAGESPEED_API_KEY || process.env.PAGESPEED_API_KEY || "";
+  const urlParams = new URLSearchParams({
+    url: normalizedUrl,
+    strategy: safeStrategy,
+  });
+  ['performance', 'seo', 'accessibility', 'best-practices'].forEach((cat) => {
+    urlParams.append('category', cat);
+  });
+  if (apiKey) {
+    urlParams.set('key', apiKey);
   }
 
-  // Deterministic fallback
-  return {
-    url: targetUrl,
-    analyzedAt: new Date().toISOString(),
-    strategy: 'mobile',
-    scores: { performance: 32, seo: 65, accessibility: 72, bestPractices: 60 },
-    coreWebVitals: {
-      lcp: { value: "5.4s", status: "poor" }, fcp: { value: "2.8s", status: "needs-improvement" }, cls: { value: "0.18", status: "needs-improvement" }, tbt: { value: "680ms", status: "poor" }, speedIndex: { value: "6.2s", status: "poor" }, ttfb: { value: "1.5s", status: "poor" }
-    },
-    speedComparison: { currentLoadTime: "5.4s", potentialLoadTime: "0.7s", speedBoostMultiplier: "7.7x mais rápido" },
-    estimatedConversionLossPercent: 44,
-    estimatedMonthlyRevenueLost: 3200,
+  let res: globalThis.Response | null = null;
+  let lastErrText = '';
+  let lastStatus = 0;
+  const maxAttempts = 3; // initial try + up to 2 bounded retries on 429/5xx
 
-        diagnostics: [
-          {
-            id: 'render-blocking-resources',
-            title: 'Recursos bloqueadores de renderização',
-            description: 'Scripts e CSS estão atrasando o primeiro desenho da página.',
-            impact: 'critical',
-            category: 'performance',
-            recommendation: 'Use o modelo UAU (arquitetura sem bloqueios).',
-            savings: '1.2s'
-          },
-          {
-            id: 'unused-javascript',
-            title: 'JavaScript não utilizado',
-            description: 'Pacotes pesados estão travando a thread principal no mobile.',
-            impact: 'high',
-            category: 'performance',
-            recommendation: 'Substitua por React minimalista (Incluso no UAU).',
-            savings: '0.8s'
-          },
-          {
-            id: 'unoptimized-images',
-            title: 'Imagens não otimizadas (Falta WebP)',
-            description: 'As imagens estão pesadas e consumindo banda desnecessária.',
-            impact: 'high',
-            category: 'performance',
-            recommendation: 'Implemente WebP e lazy-loading nativo.',
-            savings: '1.4MB'
-          }
-        ]
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      res = await fetch(`https://www.googleapis.com/pagespeedonline/v5/runPagespeed?${urlParams.toString()}`, {
+        signal: AbortSignal.timeout(45000),
+      });
+      lastStatus = res.status;
+      if (res.ok) break;
+      lastErrText = await res.text().catch(() => '');
+
+      const isTransient = res.status === 429 || res.status >= 500;
+      if (!isTransient || attempt === maxAttempts - 1) {
+        if (res.status === 429) {
+          throw new PageSpeedError(
+            `Quota/limite da Google PageSpeed Insights API excedido (HTTP 429). Aguarde antes de reprocessar.`,
+            429,
+            'rate_limited_429'
+          );
+        }
+        if (res.status === 403) {
+          throw new PageSpeedError(
+            `Acesso bloqueado (HTTP 403) ao auditar ${normalizedUrl}${lastErrText ? `: ${lastErrText.slice(0, 300)}` : ''}`,
+            403,
+            'blocked_403'
+          );
+        }
+        if (res.status >= 500) {
+          throw new PageSpeedError(
+            `Erro do servidor Google PageSpeed (HTTP ${res.status})${lastErrText ? `: ${lastErrText.slice(0, 300)}` : ''}`,
+            res.status,
+            'server_5xx'
+          );
+        }
+        throw new PageSpeedError(
+          `Google PageSpeed Insights API retornou HTTP ${res.status}${lastErrText ? `: ${lastErrText.slice(0, 400)}` : ''}`,
+          res.status,
+          'error'
+        );
+      }
+
+      const fallbackDelay = Math.min(8000, 1500 * Math.pow(2, attempt));
+      const waitMs = parseRetryAfterMs(res.headers.get('retry-after'), fallbackDelay);
+      await new Promise((r) => setTimeout(r, waitMs));
+    } catch (fetchErr: any) {
+      if (fetchErr instanceof PageSpeedError) throw fetchErr;
+      const isTimeout =
+        fetchErr?.name === 'TimeoutError' ||
+        fetchErr?.name === 'AbortError' ||
+        String(fetchErr?.message || '').toLowerCase().includes('timeout');
+      if (attempt === maxAttempts - 1) {
+        if (isTimeout) {
+          throw new PageSpeedError(
+            `Timeout após 45s aguardando resposta do Google PageSpeed Insights para ${normalizedUrl}.`,
+            504,
+            'timeout'
+          );
+        }
+        throw new PageSpeedError(
+          fetchErr?.message || `Falha de rede ao consultar Google PageSpeed Insights.`,
+          502,
+          'error'
+        );
+      }
+      await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+    }
+  }
+
+  if (!res || !res.ok) {
+    throw new PageSpeedError(
+      `Falha na Google PageSpeed Insights API (HTTP ${lastStatus || 'desconhecido'})${lastErrText ? `: ${lastErrText.slice(0, 400)}` : ''}`,
+      lastStatus >= 400 ? lastStatus : 502,
+      lastStatus === 429 ? 'rate_limited_429' : lastStatus === 403 ? 'blocked_403' : lastStatus >= 500 ? 'server_5xx' : 'error'
+    );
+  }
+
+  const data = await res.json();
+  const lighthouse = data?.lighthouseResult;
+  if (!lighthouse || !lighthouse.categories) {
+    throw new PageSpeedError(
+      "A resposta da Google PageSpeed API não retornou resultados válidos do Lighthouse.",
+      502,
+      'error'
+    );
+  }
+
+  const perfRaw = lighthouse.categories?.performance?.score;
+  const seoRaw = lighthouse.categories?.seo?.score;
+  const a11yRaw = lighthouse.categories?.accessibility?.score;
+  const bpRaw = lighthouse.categories?.['best-practices']?.score;
+
+  // Never convert omitted scores to 0; keep null when absent
+  const performanceScore = typeof perfRaw === 'number' ? Math.round(perfRaw * 100) : null;
+  const seoScore = typeof seoRaw === 'number' ? Math.round(seoRaw * 100) : null;
+  const accessibilityScore = typeof a11yRaw === 'number' ? Math.round(a11yRaw * 100) : null;
+  const bestPracticesScore = typeof bpRaw === 'number' ? Math.round(bpRaw * 100) : null;
+
+  const audits = lighthouse.audits || {};
+  const lcpAudit = audits['largest-contentful-paint'];
+  const fcpAudit = audits['first-contentful-paint'];
+  const clsAudit = audits['cumulative-layout-shift'];
+  const tbtAudit = audits['total-blocking-time'];
+  const speedIdxAudit = audits['speed-index'];
+  const ttfbAudit = audits['server-response-time'];
+
+  const lcpValue = lcpAudit?.displayValue || "N/A";
+
+  // Extract REAL-USER CrUX Field Data if present (and explicitly report absence when insufficient traffic)
+  const urlExperience = data?.loadingExperience;
+  const originExperience = data?.originLoadingExperience;
+  const activeCrUX = urlExperience?.metrics ? urlExperience : (originExperience?.metrics ? originExperience : null);
+  const usingOriginFallback = Boolean(!urlExperience?.metrics && originExperience?.metrics);
+
+  const fieldData: PageSpeedAudit['fieldData'] = activeCrUX?.metrics
+    ? {
+        available: true,
+        originFallback: usingOriginFallback,
+        overallCategory: activeCrUX.overall_category || null,
+        metrics: {
+          lcp: activeCrUX.metrics.LARGEST_CONTENTFUL_PAINT_MS
+            ? {
+                percentile: activeCrUX.metrics.LARGEST_CONTENTFUL_PAINT_MS.percentile ?? null,
+                category: activeCrUX.metrics.LARGEST_CONTENTFUL_PAINT_MS.category ?? null,
+              }
+            : undefined,
+          inp: activeCrUX.metrics.INTERACTION_TO_NEXT_PAINT
+            ? {
+                percentile: activeCrUX.metrics.INTERACTION_TO_NEXT_PAINT.percentile ?? null,
+                category: activeCrUX.metrics.INTERACTION_TO_NEXT_PAINT.category ?? null,
+              }
+            : undefined,
+          cls: activeCrUX.metrics.CUMULATIVE_LAYOUT_SHIFT_SCORE
+            ? {
+                percentile: activeCrUX.metrics.CUMULATIVE_LAYOUT_SHIFT_SCORE.percentile ?? null,
+                category: activeCrUX.metrics.CUMULATIVE_LAYOUT_SHIFT_SCORE.category ?? null,
+              }
+            : undefined,
+          fcp: activeCrUX.metrics.FIRST_CONTENTFUL_PAINT_MS
+            ? {
+                percentile: activeCrUX.metrics.FIRST_CONTENTFUL_PAINT_MS.percentile ?? null,
+                category: activeCrUX.metrics.FIRST_CONTENTFUL_PAINT_MS.category ?? null,
+              }
+            : undefined,
+          ttfb: activeCrUX.metrics.EXPERIMENTAL_TIME_TO_FIRST_BYTE
+            ? {
+                percentile: activeCrUX.metrics.EXPERIMENTAL_TIME_TO_FIRST_BYTE.percentile ?? null,
+                category: activeCrUX.metrics.EXPERIMENTAL_TIME_TO_FIRST_BYTE.category ?? null,
+              }
+            : undefined,
+        },
+      }
+    : {
+        available: false,
+        reasonIfUnavailable:
+          'O Chrome User Experience Report (CrUX) não possui volume suficiente de acessos reais recentes para esta URL/origem. Apenas os dados de laboratório (Lighthouse) estão disponíveis.',
+      };
+
+  // Extract real failing Lighthouse audits with verifiable evidence + practical consequence
+  const candidateAuditIds: Array<{ id: string; category: 'performance' | 'seo' | 'mobile' | 'security' }> = [
+    { id: 'render-blocking-resources', category: 'performance' },
+    { id: 'unused-javascript', category: 'performance' },
+    { id: 'unused-css-rules', category: 'performance' },
+    { id: 'uses-optimized-images', category: 'performance' },
+    { id: 'modern-image-formats', category: 'performance' },
+    { id: 'offscreen-images', category: 'performance' },
+    { id: 'unminified-javascript', category: 'performance' },
+    { id: 'unminified-css', category: 'performance' },
+    { id: 'uses-text-compression', category: 'performance' },
+    { id: 'server-response-time', category: 'performance' },
+    { id: 'redirects', category: 'performance' },
+    { id: 'uses-long-cache-ttl', category: 'performance' },
+    { id: 'dom-size', category: 'performance' },
+    { id: 'bootup-time', category: 'performance' },
+    { id: 'mainthread-work-breakdown', category: 'performance' },
+    { id: 'meta-description', category: 'seo' },
+    { id: 'document-title', category: 'seo' },
+    { id: 'viewport', category: 'mobile' },
+  ];
+
+  const diagnostics = candidateAuditIds
+    .map(({ id, category }) => ({ id, category, item: audits[id] }))
+    .filter(({ item }) => item && typeof item.score === 'number' && item.score < 0.9)
+    .sort((a, b) => (a.item.score ?? 1) - (b.item.score ?? 1))
+    .slice(0, 8)
+    .map(({ id, category, item }) => {
+      const savingsMs = item.details?.overallSavingsMs;
+      const savingsBytes = item.details?.overallSavingsBytes;
+      let savings: string | undefined = undefined;
+      if (typeof savingsMs === 'number' && savingsMs > 0) {
+        savings = savingsMs >= 1000 ? `${(savingsMs / 1000).toFixed(1)}s` : `${Math.round(savingsMs)}ms`;
+      } else if (typeof savingsBytes === 'number' && savingsBytes > 0) {
+        savings = `${Math.round(savingsBytes / 1024)}KB`;
+      }
+
+      const itemScorePct = Math.round((item.score ?? 0) * 100);
+      const evidence = item.displayValue
+        ? `Lighthouse (${id}): ${item.displayValue} (pontuação do critério: ${itemScorePct}/100)`
+        : `Lighthouse (${id}): falhou na verificação (pontuação do critério: ${itemScorePct}/100)`;
+
+      return {
+        id,
+        title: item.title || id,
+        description: (item.description || '').replace(/\[Learn more\]\([^)]+\)\.?/gi, '').trim(),
+        impact: (item.score < 0.5 ? 'critical' : 'high') as 'critical' | 'high',
+        category,
+        evidence,
+        practicalConsequence: explainAuditConsequence(id),
+        recommendation: savings
+          ? `Otimizar ${item.title || id} (economia estimada pelo Lighthouse: ${savings}).`
+          : `Corrigir item apontado em ${item.title || id} conforme diagnóstico do Lighthouse.`,
+        savings,
+      };
+    });
+
+  const viewportPassed = audits['viewport']?.score === 1;
+
+  return {
+    url: normalizedUrl,
+    requestedUrl: targetUrl,
+    normalizedUrl,
+    finalUrl: lighthouse.finalUrl || normalizedUrl,
+    analyzedAt: lighthouse.fetchTime || new Date().toISOString(),
+    strategy: safeStrategy,
+    measurementSource: 'Google PageSpeed Insights API v5',
+    lighthouseVersion: lighthouse.lighthouseVersion || undefined,
+    scores: {
+      performance: performanceScore,
+      seo: seoScore,
+      accessibility: accessibilityScore,
+      bestPractices: bestPracticesScore,
+    },
+    coreWebVitals: {
+      lcp: { value: lcpValue, numericValue: lcpAudit?.numericValue, status: mapAuditStatus(lcpAudit?.score) },
+      fcp: { value: fcpAudit?.displayValue || "N/A", numericValue: fcpAudit?.numericValue, status: mapAuditStatus(fcpAudit?.score) },
+      cls: { value: clsAudit?.displayValue || "N/A", numericValue: clsAudit?.numericValue, status: mapAuditStatus(clsAudit?.score) },
+      tbt: { value: tbtAudit?.displayValue || "N/A", numericValue: tbtAudit?.numericValue, status: mapAuditStatus(tbtAudit?.score) },
+      speedIndex: { value: speedIdxAudit?.displayValue || "N/A", numericValue: speedIdxAudit?.numericValue, status: mapAuditStatus(speedIdxAudit?.score) },
+      ttfb: { value: ttfbAudit?.displayValue || "N/A", numericValue: ttfbAudit?.numericValue, status: mapAuditStatus(ttfbAudit?.score) },
+    },
+    fieldData,
+    mobileFriendliness: {
+      isMobileFriendly: viewportPassed,
+      viewportConfigured: viewportPassed,
+      tapTargetsLegible: (audits['tap-targets']?.score ?? 1) >= 0.9,
+      issues: viewportPassed ? [] : ['Tag meta viewport ausente ou mal configurada segundo o Lighthouse.'],
+    },
+    speedComparison: {
+      currentLoadTime: lcpValue,
+    },
+    diagnostics,
   };
 }
 
-async function generateUAULandingPages(lead: any, audit: any): Promise<any> {
-  const isUS = lead.country && lead.country.toUpperCase() === 'USA';
-  const lang = isUS ? 'en' : 'pt';
+async function generateUAULandingPages(
+  lead: any,
+  _audit: any,
+  requestedModels: Array<'model1' | 'model2' | 'model3'> = ['model1']
+): Promise<GeneratedLandingPagesData> {
+  const validModels: Array<'model1' | 'model2' | 'model3'> = ['model1', 'model2', 'model3'];
+  const targetModelKeys = requestedModels.filter((m): m is 'model1' | 'model2' | 'model3' =>
+    validModels.includes(m)
+  );
+  const selectedKeys: Array<'model1' | 'model2' | 'model3'> =
+    targetModelKeys.length > 0 ? targetModelKeys : ['model1'];
+
+  const lang = 'en';
   const trade = detectDetailedTradeSpecialization(lead.title, lead.category, [], []);
   const nichePhotos = getCuratedNichePhotos(trade);
 
-  // Try to scrape actual images from the lead's website
-  let extractedImages = [];
+  // Try to scrape actual images from the lead's website ONLY if public HTTP(S) URL
+  let extractedImages: string[] = [];
+  let websiteFetchCalls = 0;
   if (lead.website) {
-    try {
-      const url = lead.website.startsWith('http') ? lead.website : 'https://' + lead.website;
-      const response = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' }, timeout: 8000 }).catch(() => null);
-      if (response && response.ok) {
-        const html = await response.text();
-        const $ = cheerio.load(html);
-        $('img').each((i, el) => {
-          let src = $(el).attr('src') || $(el).attr('data-src');
-          if (src && !src.startsWith('data:') && src.length > 10) {
-            if (src.startsWith('//')) src = 'https:' + src;
-            else if (src.startsWith('/')) src = new URL(src, url).href;
-            
-            // basic filter for likely content images, not tracking pixels
-            if (!src.includes('pixel') && !src.includes('tracker') && !src.toLowerCase().endsWith('.svg')) {
-              extractedImages.push(src);
+    const safeSite = isSafePublicHttpUrl(lead.website);
+    if (safeSite.valid) {
+      websiteFetchCalls = 1;
+      try {
+        const response = await fetch(safeSite.normalizedUrl, { headers: { 'User-Agent': 'Mozilla/5.0' } }).catch(() => null);
+        if (response && response.ok) {
+          const html = await response.text();
+          const $ = cheerio.load(html);
+          $('img').each((_i, el) => {
+            let src = $(el).attr('src') || $(el).attr('data-src');
+            if (src && !src.startsWith('data:') && src.length > 10) {
+              if (src.startsWith('//')) src = 'https:' + src;
+              else if (src.startsWith('/')) src = new URL(src, safeSite.normalizedUrl).href;
+
+              if (!src.includes('pixel') && !src.includes('tracker') && !src.toLowerCase().endsWith('.svg')) {
+                extractedImages.push(src);
+              }
             }
-          }
-        });
+          });
+        }
+      } catch (e: any) {
+        console.log('Error scraping lead images:', e?.message);
       }
-    } catch (e) {
-      console.log('Error scraping lead images:', e.message);
     }
   }
-  // Dedup and take up to 8 images
+
   extractedImages = [...new Set(extractedImages)].slice(0, 8);
   if (extractedImages.length > 0) {
     nichePhotos.gallery = extractedImages;
@@ -478,17 +525,86 @@ async function generateUAULandingPages(lead: any, audit: any): Promise<any> {
     nichePhotos.heroMinimalist = extractedImages[0] || nichePhotos.heroMinimalist;
   }
 
-  const ui = getDeterministicNicheCopy({ 
-    businessName: lead.title, 
-    trade, 
-    city: lead.city || "Miami", 
-    neighborhood: lead.neighborhood || lead.city || "Downtown",
-    rating: lead.rating || 4.8,
-    reviewCount: lead.reviewCount || 120,
+  const ui = getDeterministicNicheCopy({
+    businessName: lead.title,
+    trade,
+    city: lead.city || "",
+    neighborhood: lead.neighborhood || lead.city || "",
+    rating: lead.rating ?? 0,
+    reviewCount: lead.reviewCount ?? 0,
     nichePhotos,
-    targetLang: lang 
+    targetLang: lang,
   });
-  
+
+  const models: GeneratedLandingPagesData['models'] = {};
+  const benchmarks: NonNullable<GeneratedLandingPagesData['benchmarks']> = {};
+
+  if (selectedKeys.includes('model1')) {
+    models.model1 = {
+      id: "model1",
+      name: "Elite Authority & High-Ticket",
+      styleTagline: "Luxury Dark Canvas",
+      language: lang,
+      colors: { primary: "#D4AF37", secondary: "#B45309", accent: "#F59E0B", bg: "#0B0F19", surface: "#131B2E", text: "#F8FAFC", textMuted: "#94A3B8" },
+      hero: { headline: ui.model1.headline, subheadline: ui.model1.subheadline, heroImage: nichePhotos.heroLuxury },
+      ...(ui.model1 as any),
+      extractedImages: nichePhotos.gallery,
+      uiLabels: ui.uiLabels,
+    };
+    benchmarks.model1 = {
+      modelId: "model1",
+      modelName: "Elite Authority & High-Ticket",
+      measured: false,
+      loadTime: "Ainda não medido",
+      performanceScore: null,
+      seoScore: null,
+    };
+  }
+
+  if (selectedKeys.includes('model2')) {
+    models.model2 = {
+      id: "model2",
+      name: "Hyper-Conversion Engine",
+      styleTagline: "Vibrant Growth Design",
+      language: lang,
+      colors: { primary: "#2563EB", secondary: "#1E40AF", accent: "#3B82F6", bg: "#ffffff", surface: "#f8fafc", text: "#0f172a", textMuted: "#64748b" },
+      hero: { headline: ui.model2.headline, subheadline: ui.model2.subheadline, heroImage: nichePhotos.heroVibrant },
+      ...(ui.model2 as any),
+      extractedImages: nichePhotos.gallery,
+      uiLabels: ui.uiLabels,
+    };
+    benchmarks.model2 = {
+      modelId: "model2",
+      modelName: "Hyper-Conversion Engine",
+      measured: false,
+      loadTime: "Ainda não medido",
+      performanceScore: null,
+      seoScore: null,
+    };
+  }
+
+  if (selectedKeys.includes('model3')) {
+    models.model3 = {
+      id: "model3",
+      name: "Minimalist Scandinavian Elegance",
+      styleTagline: "Editorial Minimalism",
+      language: lang,
+      colors: { primary: "#333333", secondary: "#111111", accent: "#555555", bg: "#ffffff", surface: "#f5f5f5", text: "#111111", textMuted: "#777777" },
+      hero: { headline: ui.model3.headline, subheadline: ui.model3.subheadline, heroImage: nichePhotos.heroMinimalist },
+      ...(ui.model3 as any),
+      extractedImages: nichePhotos.gallery,
+      uiLabels: ui.uiLabels,
+    };
+    benchmarks.model3 = {
+      modelId: "model3",
+      modelName: "Minimalist Scandinavian Elegance",
+      measured: false,
+      loadTime: "Ainda não medido",
+      performanceScore: null,
+      seoScore: null,
+    };
+  }
+
   return {
     generatedAt: new Date().toISOString(),
     businessName: lead.title,
@@ -496,96 +612,35 @@ async function generateUAULandingPages(lead: any, audit: any): Promise<any> {
     city: lead.city,
     phone: lead.phone,
     website: lead.website || null,
-    models: {
-      model1: {
-        id: "model1",
-        name: "Elite Authority & High-Ticket",
-        styleTagline: "Luxury Dark Canvas",
-        language: lang,
-        colors: { primary: "#D4AF37", bg: "#0B0F19", surface: "#131B2E", text: "#F8FAFC", textMuted: "#94A3B8" },
-        hero: { headline: ui.model1.headline, subheadline: ui.model1.subheadline, heroImage: nichePhotos.heroLuxury },
-        extractedImages: nichePhotos.gallery,
-        uiLabels: ui.uiLabels,
-        services: ui.model1.services,
-        painPoints: ui.model1.painPoints,
-        valueProps: ui.model1.valueProps,
-        faq: ui.model1.faq
-      },
-      model2: {
-        id: "model2",
-        name: "Hyper-Conversion Engine",
-        styleTagline: "Vibrant Growth Design",
-        language: lang,
-        colors: { primary: "#2563EB", bg: "#ffffff", surface: "#f8fafc", text: "#0f172a", textMuted: "#64748b" },
-        hero: { headline: ui.model2.headline, subheadline: ui.model2.subheadline, heroImage: nichePhotos.heroVibrant },
-        extractedImages: nichePhotos.gallery,
-        uiLabels: ui.uiLabels,
-        services: ui.model2.services,
-        painPoints: ui.model2.painPoints,
-        valueProps: ui.model2.valueProps,
-        faq: ui.model2.faq
-      },
-      model3: {
-        id: "model3",
-        name: "Minimalist Scandinavian Elegance",
-        styleTagline: "Editorial Minimalism",
-        language: lang,
-        colors: { primary: "#333333", bg: "#ffffff", surface: "#f5f5f5", text: "#111111", textMuted: "#777777" },
-        hero: { headline: ui.model3.headline, subheadline: ui.model3.subheadline, heroImage: nichePhotos.heroMinimalist },
-        extractedImages: nichePhotos.gallery,
-        uiLabels: ui.uiLabels,
-        services: ui.model3.services,
-        painPoints: ui.model3.painPoints,
-        valueProps: ui.model3.valueProps,
-        faq: ui.model3.faq
-      }
+    detectedLanguage: lang,
+    extractedImagesCount: extractedImages.length,
+    extractedImages: nichePhotos.gallery,
+    lifecycleStage: 'pagina_gerada',
+    costDisclosure: {
+      producedDescription: `Gerado(s) ${selectedKeys.length} modelo(s) de conceito/página estática (${selectedKeys.join(', ')}) sem publicação em servidor externo e sem medição PageSpeed prévia.`,
+      requestedModelKeys: selectedKeys,
+      websiteFetchCalls,
+      aiCallsCount: 0,
+      costEstimateLabel: '$0.00 USD em API de IA (motor determinístico local; 0 chamadas pagas ao Gemini)',
+      generatedWithAI: false,
     },
-    
-    benchmarks: {
-      model1: { loadTime: "0.7s", performanceScore: 99, speedBoostVsOriginal: "4.5x" },
-      model2: { loadTime: "0.8s", performanceScore: 98, speedBoostVsOriginal: "4.0x" },
-      model3: { loadTime: "0.7s", performanceScore: 100, speedBoostVsOriginal: "4.6x" }
-    }
+    models,
+    benchmarks,
   };
 }
 
-async function generatePitchProposal(lead: any, audit: any): Promise<any> {
-  const isUS = lead.country && lead.country.toUpperCase() === 'USA';
-  const lang = isUS ? 'en' : 'pt';
-  const trade = detectDetailedTradeSpecialization(lead.title, lead.category, [], []);
-  const nichePhotos = getCuratedNichePhotos(trade);
-  const ui = getDeterministicNicheCopy({ 
-    businessName: lead.title, 
-    trade, 
-    city: lead.city || "Miami", 
-    neighborhood: lead.neighborhood || lead.city || "Downtown",
-    rating: lead.rating || 4.8,
-    reviewCount: lead.reviewCount || 120,
-    nichePhotos,
-    targetLang: lang 
+async function generatePitchProposal(
+  lead: any,
+  audit: any,
+  language: OutreachLanguage = 'en',
+  publishedDemoUrl?: string
+): Promise<PitchProposal> {
+  return generateOutreachDrafts({
+    lead,
+    audit,
+    language,
+    publishedDemoUrl,
   });
-  
-  return {
-    whatsappPitch: isUS ? "Hi " + lead.title + ", we made 3 custom websites for you." : "Olá " + lead.title + ", criamos 3 sites para você.",
-    phoneCallScript: isUS ? "Hi, is this the owner?" : "Olá, falo com o dono?",
-    emailPitch: {
-      subject: "Your New Website",
-      body: "We created 3 new designs for " + lead.title
-    },
-    auditSummaryBullets: ["Fast load times", "Better SEO", "More conversions"],
-    actionHook: "Do you want to see them?",
-    detailedAuditReport: "Your site is slow.",
-    performanceProofComparison: {
-      originalUrl: lead.website,
-      originalLoadTime: "5s",
-      originalPerformance: 40,
-      originalSeo: 50,
-      newPrototypesAverageLoad: "0.7s",
-      newPrototypesAveragePerf: 99,
-      newPrototypesAverageSeo: 100,
-      speedMultiplier: "7x"
-    }
-  };
 }
 
 // ----------------------------------------------------
@@ -595,17 +650,32 @@ async function generatePitchProposal(lead: any, audit: any): Promise<any> {
 
 // Health check
 app.get("/api/health", (req: Request, res: Response) => {
-  res.json({ status: "ok", timestamp: new Date().toISOString() });
+  res.json({
+    status: "ok",
+    timestamp: new Date().toISOString(),
+    integrations: {
+      googleMaps: Boolean(process.env.GOOGLE_MAPS_API_KEY),
+      pageSpeed: Boolean(process.env.GOOGLE_PAGESPEED_API_KEY || process.env.PAGESPEED_API_KEY),
+      twilioSms: Boolean(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_PHONE_NUMBER),
+      carrierLookup: false,
+      firebaseAuthRequired: true,
+      leadSearchSource: "Google Places API (New)",
+      landingPageGeneratorSource: "Motor determinístico local (+ fetch opcional no site do prospect)",
+    }
+  });
 });
 
-// Search Leads in Google Maps with real places search grounding and verified deduplication
-app.post("/api/leads/search", async (req: Request, res: Response) => {
+// Enforce Firebase Auth ID token verification for ALL operational API routes below
+app.use("/api", requireFirebaseAuth);
+
+// Search Leads in Google Places API (New) — strict real data & transparent source metadata
+app.post("/api/leads/search", async (req: AuthenticatedRequest, res: Response) => {
   try {
     const filters: SearchFilters = req.body.filters || {
       country: "USA",
-      category: "HVAC & Home Services",
-      city: "Dallas",
-      state: "TX",
+      category: "Roofing",
+      city: "Miami",
+      state: "FL",
       neighborhood: "",
       query: "",
       onlyWithWebsite: false,
@@ -616,154 +686,231 @@ app.post("/api/leads/search", async (req: Request, res: Response) => {
       language: "en"
     };
 
-    const count = Math.min(20, Math.max(5, req.body.count || 20));
-    const excludedIds = req.body.excludedIds || [];
+    const requestedCount = Math.min(100, Math.max(5, Number(req.body.count) || 20));
+    const excludedIds = Array.isArray(req.body.excludedIds) ? req.body.excludedIds : [];
+    const excludedPlaceIds = Array.isArray(req.body.excludedPlaceIds) ? req.body.excludedPlaceIds : [];
 
-    const isUS = !filters.country ||
-      filters.country.toUpperCase() === "USA" ||
-      filters.country.toUpperCase() === "EUA" ||
-      filters.country.toLowerCase().includes("united states") ||
-      filters.country.toLowerCase().includes("estados unidos") ||
-      filters.country.toLowerCase().includes("us");
-
-    const countryClean = isUS ? "USA" : "Brasil";
-    const languageCode = isUS ? "en-US" : "pt-BR";
-    const regionCode = isUS ? "US" : "BR";
+    const countryClean = "USA";
+    const languageCode = "en-US";
+    const regionCode = "US";
     filters.country = countryClean;
+    filters.language = "en";
 
-    let leads: Lead[] = [];
-
-    // 1. Real Google Maps Places API (New)
     const googleMapsApiKey = process.env.GOOGLE_MAPS_API_KEY;
-
-    if (googleMapsApiKey) {
-      try {
-        const queryTerm = `${filters.category} in ${filters.neighborhood ? filters.neighborhood + ', ' : ''}${filters.city} ${filters.state || ''} ${countryClean}`;
-        
-        const fieldMask = "places.id,places.displayName,places.formattedAddress,places.nationalPhoneNumber,places.internationalPhoneNumber,places.websiteUri,places.rating,places.userRatingCount,places.businessStatus,places.addressComponents,places.reviews";
-
-        const response = await fetch("https://places.googleapis.com/v1/places:searchText", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-Goog-Api-Key": googleMapsApiKey,
-            "X-Goog-FieldMask": fieldMask
-          },
-          body: JSON.stringify({
-            textQuery: queryTerm,
-            languageCode: languageCode,
-            regionCode: regionCode,
-            maxResultCount: count
-          })
-        });
-
-        if (!response.ok) {
-          const errorData = await response.text();
-          throw new Error(`Google Maps API Error: ${response.status} - ${errorData}`);
-        }
-
-        const data = await response.json();
-
-        if (data.places && data.places.length > 0) {
-          const parsed = data.places.map((place: any, idx: number) => {
-            const hasWeb = !!place.websiteUri;
-            
-            let city = filters.city;
-            let state = filters.state;
-            let neighborhood = filters.neighborhood;
-
-            if (place.addressComponents) {
-               const cityComp = place.addressComponents.find((c: any) => c.types.includes("locality") || c.types.includes("administrative_area_level_2"));
-               if (cityComp) city = cityComp.longText;
-               
-               const stateComp = place.addressComponents.find((c: any) => c.types.includes("administrative_area_level_1"));
-               if (stateComp) state = stateComp.shortText;
-               
-               const neighborhoodComp = place.addressComponents.find((c: any) => c.types.includes("sublocality") || c.types.includes("neighborhood"));
-               if (neighborhoodComp) neighborhood = neighborhoodComp.longText;
-            }
-
-            const title = place.displayName?.text || `${filters.category} Business`;
-            const phone = place.internationalPhoneNumber || place.nationalPhoneNumber || "";
-            const uniqueId = `gm_api_${place.id || Date.now()}_${idx}`;
-            const mapsQuery = encodeURIComponent(`${title}, ${city}, ${state}`);
-
-            return {
-              id: uniqueId,
-              title: title,
-              category: filters.category,
-              address: place.formattedAddress || `${city}, ${state}`,
-              city: city,
-              neighborhood: neighborhood || "Local District",
-              state: state,
-              country: countryClean,
-              phone: phone,
-              website: hasWeb ? place.websiteUri : null,
-              hasWebsite: hasWeb,
-              rating: place.rating || 0,
-              reviewCount: place.userRatingCount || 0,
-              googleMapsUrl: `https://www.google.com/maps/search/?api=1&query=${mapsQuery}&query_place_id=${place.id || ''}`,
-              placeId: place.id,
-              status: place.businessStatus === "OPERATIONAL" ? "open_now" : "closed",
-              searchDate: new Date().toISOString(),
-              auditStatus: "pending" as const,
-              proposalStatus: "not_contacted" as const,
-              reviews: place.reviews || [],
-            };
-          });
-
-          // Apply post-filters
-          if (filters.onlyWithoutWebsite) {
-            leads = parsed.filter((l: any) => !l.hasWebsite);
-          } else if (filters.onlyWithWebsite) {
-            leads = parsed.filter((l: any) => l.hasWebsite);
-          } else {
-            leads = parsed;
-          }
-          
-          // Exclude already loaded IDs
-          leads = leads.filter((l: any) => !excludedIds.includes(l.id));
-        }
-      } catch (e: any) {
-        console.error("Erro na API do Google Maps:", e);
-        throw e;
-      }
-    } else {
-       console.warn("GOOGLE_MAPS_API_KEY não configurada.");
+    if (!googleMapsApiKey) {
+      return res.status(400).json({
+        success: false,
+        error: "A chave GOOGLE_MAPS_API_KEY não está configurada nas variáveis de ambiente do servidor. Configure para consultar a Google Places API (New).",
+      });
     }
 
-    // 2. No Mock Data Fallback - STRICT REAL DATA ENFORCEMENT
-    if (leads.length === 0) {
-      if (!googleMapsApiKey) {
-        throw new Error(
-          "A chave GOOGLE_MAPS_API_KEY não foi configurada nos Secrets. Configure a chave para extrair dados reais do Maps."
-        );
-      } else {
-        throw new Error(
-          "Nenhum lead REAL encontrado para estes filtros via Google Maps API. Tente expandir a busca, mudar a categoria ou desmarcar filtros restritivos (ex: 'Sem Website')."
-        );
-      }
-    }
+    const baseCategory = filters.query?.trim()
+      ? `${filters.category} ${filters.query.trim()}`
+      : filters.category;
+    const queryTerm = `${baseCategory} in ${filters.neighborhood ? filters.neighborhood + ', ' : ''}${filters.city} ${filters.state || ''} ${countryClean}`;
 
-    // Always run Phone Type & WhatsApp verification on all leads
-    leads = leads.map(lead => {
-      const pAnalysis = analyzePhoneNumber(lead.phone, lead.country);
-      return {
-        ...lead,
-        phoneType: lead.phoneType || pAnalysis.type,
-        isMobile: lead.isMobile !== undefined ? lead.isMobile : pAnalysis.isMobile,
-        hasWhatsApp: lead.hasWhatsApp !== undefined ? lead.hasWhatsApp : pAnalysis.hasWhatsApp,
-        whatsappUrl: lead.whatsappUrl || pAnalysis.whatsappUrl,
-        phoneFormatted: lead.phoneFormatted || pAnalysis.formatted,
-        phoneExplanation: lead.phoneExplanation || pAnalysis.explanation,
+    const fieldMask = "places.id,places.displayName,places.formattedAddress,places.nationalPhoneNumber,places.internationalPhoneNumber,places.websiteUri,places.rating,places.userRatingCount,places.businessStatus,places.addressComponents,places.reviews,nextPageToken";
+
+    let rawPlaces: any[] = [];
+    let pageToken: string | undefined = undefined;
+    // Google Places API (New) returns up to 20 per page; allow up to 5 pages when requesting 100 or filtering by website
+    const maxPages = filters.onlyWithoutWebsite || filters.onlyWithWebsite
+      ? 5
+      : Math.min(5, Math.max(1, Math.ceil(requestedCount / 20)));
+    let paginationWarning: string | null = null;
+    let pagesFetched = 0;
+
+    for (let page = 0; page < maxPages; page++) {
+      const requestBody: Record<string, any> = {
+        textQuery: queryTerm,
+        languageCode,
+        regionCode,
+        maxResultCount: 20,
       };
-    });
+      if (pageToken) {
+        requestBody.pageToken = pageToken;
+      }
 
+      const response = await fetch("https://places.googleapis.com/v1/places:searchText", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Goog-Api-Key": googleMapsApiKey,
+          "X-Goog-FieldMask": fieldMask
+        },
+        body: JSON.stringify(requestBody),
+        signal: AbortSignal.timeout(25000),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.text();
+        if (page === 0) {
+          return res.status(response.status >= 400 && response.status < 500 ? response.status : 502).json({
+            success: false,
+            error: `Google Places API (New) retornou HTTP ${response.status}: ${errorData.slice(0, 500)}`,
+          });
+        }
+        paginationWarning = `Paginação interrompida na página ${page + 1} (HTTP ${response.status}). Resultados anteriores preservados.`;
+        break;
+      }
+
+      pagesFetched++;
+      const data = await response.json();
+      if (Array.isArray(data.places) && data.places.length > 0) {
+        rawPlaces = rawPlaces.concat(data.places);
+      }
+
+      pageToken = data.nextPageToken;
+      if (!pageToken) break;
+
+      const currentMatches = rawPlaces.filter((p: any) => {
+        if (filters.onlyWithoutWebsite) return !p?.websiteUri;
+        if (filters.onlyWithWebsite) return Boolean(p?.websiteUri);
+        return true;
+      });
+      if (currentMatches.length >= requestedCount) break;
+    }
+
+    const searchTimestamp = new Date().toISOString();
+    let parsedLeads: Lead[] = [];
+
+    if (rawPlaces.length > 0) {
+      const seenPlaceIds = new Set<string>();
+      const uniqueRawPlaces = rawPlaces.filter((place: any) => {
+        const pid = place?.id || `${place?.displayName?.text}_${place?.formattedAddress}`;
+        if (seenPlaceIds.has(pid)) return false;
+        seenPlaceIds.add(pid);
+        return true;
+      });
+
+      const mapped = uniqueRawPlaces.map((place: any, idx: number): Lead => {
+        const hasWeb = !!place?.websiteUri;
+        const placeId = place?.id || '';
+
+        let city = filters.city;
+        let state = filters.state;
+        let neighborhood = filters.neighborhood;
+
+        if (Array.isArray(place?.addressComponents)) {
+          const cityComp = place.addressComponents.find((c: any) =>
+            Array.isArray(c?.types) && (c.types.includes("locality") || c.types.includes("administrative_area_level_2"))
+          );
+          if (cityComp?.longText || cityComp?.shortText) {
+            city = cityComp.longText || cityComp.shortText;
+          }
+
+          const stateComp = place.addressComponents.find((c: any) =>
+            Array.isArray(c?.types) && c.types.includes("administrative_area_level_1")
+          );
+          if (stateComp?.shortText || stateComp?.longText) {
+            state = stateComp.shortText || stateComp.longText;
+          }
+
+          const neighborhoodComp = place.addressComponents.find((c: any) =>
+            Array.isArray(c?.types) && (c.types.includes("sublocality") || c.types.includes("neighborhood"))
+          );
+          if (neighborhoodComp?.longText || neighborhoodComp?.shortText) {
+            neighborhood = neighborhoodComp.longText || neighborhoodComp.shortText;
+          }
+        }
+
+        const title = place?.displayName?.text || `${filters.category} Business`;
+        const phone = place?.internationalPhoneNumber || place?.nationalPhoneNumber || "";
+        const stableId = placeId ? `place_${placeId}` : `gm_${idx}_${Date.now()}`;
+        const mapsQuery = encodeURIComponent(`${title}, ${city}, ${state}`);
+        const pAnalysis = analyzePhoneNumber(phone, countryClean);
+
+        return {
+          id: stableId,
+          title,
+          category: filters.category,
+          address: place?.formattedAddress || `${city}, ${state}`,
+          city,
+          neighborhood: neighborhood || undefined,
+          state,
+          country: countryClean,
+          phone,
+          phoneType: pAnalysis.type,
+          isMobile: pAnalysis.isMobile,
+          hasWhatsApp: pAnalysis.hasWhatsApp,
+          whatsappUrl: pAnalysis.whatsappUrl,
+          phoneFormatted: pAnalysis.formatted,
+          phoneExplanation: pAnalysis.explanation,
+          website: hasWeb ? place.websiteUri : null,
+          hasWebsite: hasWeb,
+          rating: typeof place?.rating === 'number' ? place.rating : 0,
+          reviewCount: typeof place?.userRatingCount === 'number' ? place.userRatingCount : 0,
+          googleMapsUrl: `https://www.google.com/maps/search/?api=1&query=${mapsQuery}&query_place_id=${placeId}`,
+          placeId,
+          status: place?.businessStatus === "OPERATIONAL" ? "open_now" : (place?.businessStatus ? "closed" : "unknown"),
+          searchDate: searchTimestamp,
+          sourceProvider: "Google Places API (New)",
+          fieldProvenance: {
+            listing: 'source_places_api',
+            website: hasWeb ? 'source_places_api' : 'unverified',
+            specialization: 'unverified',
+            decisionMaker: 'unverified',
+            telecom: 'unverified',
+          },
+          auditStatus: hasWeb ? "pending" : "no_website",
+          proposalStatus: "encontrado",
+          reviews: Array.isArray(place?.reviews)
+            ? place.reviews
+                .map((r: any) => ({
+                  author_name: r?.authorAttribution?.displayName || '',
+                  text: r?.text?.text || r?.originalText?.text || (typeof r?.text === 'string' ? r.text : ''),
+                  rating: r?.rating || 5,
+                  relativePublishTimeDescription: r?.relativePublishTimeDescription || '',
+                  authorUrl: r?.authorAttribution?.uri || ''
+                }))
+                .filter((r: any) => Boolean(r.text || r.author_name))
+            : [],
+        };
+      });
+
+      let filtered = mapped;
+      if (filters.onlyWithoutWebsite) {
+        filtered = mapped.filter((l) => !l.hasWebsite);
+      } else if (filters.onlyWithWebsite) {
+        filtered = mapped.filter((l) => l.hasWebsite);
+      }
+
+      // Filter by optional excluded IDs / PlaceIDs, preserve requestedCount cap
+      parsedLeads = filtered
+        .filter((l) => !excludedIds.includes(l.id) && (!l.placeId || !excludedPlaceIds.includes(l.placeId)))
+        .slice(0, requestedCount);
+    }
+
+    const executionStatus =
+      parsedLeads.length === 0
+        ? 'empty'
+        : paginationWarning || parsedLeads.length < requestedCount
+        ? 'partial'
+        : 'completed';
+
+    const executionMessage =
+      parsedLeads.length === 0
+        ? "A Google Places API (New) não retornou empresas para os filtros aplicados."
+        : paginationWarning
+        ? paginationWarning
+        : parsedLeads.length < requestedCount
+        ? `A Google Places API (New) retornou ${parsedLeads.length} empresa(s) após ${pagesFetched} página(s) (solicitado: ${requestedCount}; a API oficial limita por região/paginação).`
+        : null;
+
+    // Valid empty/partial result returns HTTP 200 with clear state (never fabricated data or 500)
     res.json({
       success: true,
-      total: leads.length,
+      total: parsedLeads.length,
+      rawFetchedCount: rawPlaces.length,
+      requestedCount,
+      pagesFetched,
+      executedAt: searchTimestamp,
+      sourceProvider: "Google Places API (New)",
+      executionStatus,
+      executionMessage,
       filters,
-      leads
+      leads: parsedLeads,
+      emptyReason: parsedLeads.length === 0 ? executionMessage : null,
     });
   } catch (error: any) {
     res.status(500).json({ success: false, error: error.message || "Erro na busca de leads" });
@@ -793,45 +940,84 @@ app.post("/api/validate-phone", (req: Request, res: Response) => {
   }
 });
 
-// Run PageSpeed Audit for a single lead website (supporting both route aliases)
+// Run PageSpeed Audit for a single lead website or published demo URL
 app.post(["/api/pagespeed/audit", "/api/audit/pagespeed"], async (req: Request, res: Response) => {
   try {
     const targetUrl = req.body.url || req.body.targetUrl;
     const country = req.body.country || "USA";
     const language = req.body.language || "en";
+    const strategy: 'mobile' | 'desktop' = req.body.strategy === 'desktop' ? 'desktop' : 'mobile';
     if (!targetUrl) {
-      return res.status(400).json({ success: false, error: "URL é obrigatória para auditoria" });
+      return res.status(400).json({ success: false, error: "URL é obrigatória para auditoria", errorCode: 'invalid_url' });
+    }
+    const urlCheck = isSafePublicHttpUrl(String(targetUrl));
+    if (!urlCheck.valid) {
+      return res.status(400).json({ success: false, error: urlCheck.reason || "URL pública inválida", errorCode: 'invalid_url' });
     }
 
-    const audit = await runPageSpeedAudit(targetUrl, country, language);
+    const audit = await runPageSpeedAudit(urlCheck.normalizedUrl, country, language, strategy);
     res.json({ success: true, audit, ...audit });
   } catch (error: any) {
     console.error("PageSpeed audit error:", error);
-    res.status(500).json({ success: false, error: error.message || "Erro na auditoria PageSpeed" });
+    if (error instanceof PageSpeedError) {
+      return res.status(error.statusCode).json({
+        success: false,
+        error: error.message,
+        errorCode: error.errorCode,
+      });
+    }
+    const status = String(error?.message || '').includes('429') ? 429 : 500;
+    res.status(status).json({
+      success: false,
+      error: error.message || "Erro na auditoria PageSpeed",
+      errorCode: status === 429 ? 'rate_limited_429' : 'error',
+    });
   }
 });
 
-// Batch PageSpeed Audit (supporting both route aliases)
+// Batch PageSpeed Audit (low default concurrency=2 + explicit errorCode reporting per site)
 app.post(["/api/pagespeed/batch-audit", "/api/audit/batch"], async (req: Request, res: Response) => {
   try {
-    const sites = req.body.sites || [];
-    const results = await Promise.all(
-      sites.map(async (site: any) => {
+    const sites: any[] = Array.isArray(req.body.sites) ? req.body.sites : [];
+    const defaultStrategy: 'mobile' | 'desktop' = req.body.strategy === 'desktop' ? 'desktop' : 'mobile';
+    const concurrency = Math.min(3, Math.max(1, Number(req.body.concurrency) || 2));
+    const results: any[] = new Array(sites.length);
+    let cursor = 0;
+
+    async function worker() {
+      while (cursor < sites.length) {
+        const index = cursor++;
+        const site = sites[index];
         try {
-          const audit = await runPageSpeedAudit(site.url, site.country || "USA", site.language || "en");
-          return {
+          const audit = await runPageSpeedAudit(
+            site.url,
+            site.country || "USA",
+            site.language || "en",
+            site.strategy === 'desktop' ? 'desktop' : defaultStrategy
+          );
+          results[index] = {
+            leadId: site.leadId || null,
             businessName: site.businessName,
             url: site.url,
-            audit
+            audit,
+            error: null,
+            errorCode: null,
           };
-        } catch (e) {
-          return {
+        } catch (e: any) {
+          results[index] = {
+            leadId: site.leadId || null,
             businessName: site.businessName,
             url: site.url,
-            audit: null
+            audit: null,
+            error: e?.message || "Falha ao auditar domínio no PageSpeed",
+            errorCode: e instanceof PageSpeedError ? e.errorCode : 'error',
           };
         }
-      })
+      }
+    }
+
+    await Promise.all(
+      Array.from({ length: Math.min(concurrency, Math.max(1, sites.length)) }, () => worker())
     );
 
     res.json({ success: true, results });
@@ -840,37 +1026,40 @@ app.post(["/api/pagespeed/batch-audit", "/api/audit/batch"], async (req: Request
   }
 });
 
-// Generate 3 "UAU!" Landing Page Models for a selected lead (supporting both route aliases)
+// Generate 1 preview (default) or up to 3 Landing Page models for a selected lead
 app.post(["/api/landing-pages/generate", "/api/landing-page/generate"], async (req: Request, res: Response) => {
   try {
     const lead = req.body.lead;
     const audit = req.body.audit;
+    const requestedModels = Array.isArray(req.body.requestedModels) ? req.body.requestedModels : ['model1'];
     if (!lead || !lead.title) {
       return res.status(400).json({ success: false, error: "Dados do lead são obrigatórios" });
     }
 
-    const landingPages = await generateUAULandingPages(lead, audit);
+    const landingPages = await generateUAULandingPages(lead, audit, requestedModels);
     res.json({ success: true, ...landingPages });
   } catch (error: any) {
     console.error("Landing page generation error:", error);
-    res.status(500).json({ success: false, error: error.message || "Erro ao gerar Landing Pages UAU" });
+    res.status(500).json({ success: false, error: error.message || "Erro ao gerar prévias de Landing Page" });
   }
 });
 
-// Generate Sales Pitch and Commercial Proposal (supporting all route aliases)
+// Generate strictly evidence-backed editable outreach drafts
 app.post(["/api/proposals/generate-pitch", "/api/proposal/generate", "/api/pitch/generate"], async (req: Request, res: Response) => {
   try {
     const lead = req.body.lead;
     const audit = req.body.audit;
+    const language: OutreachLanguage = (req.body.language === 'pt' || req.body.language === 'es') ? req.body.language : 'en';
+    const publishedDemoUrl = typeof req.body.publishedDemoUrl === 'string' ? req.body.publishedDemoUrl : undefined;
     if (!lead) {
       return res.status(400).json({ success: false, error: "Dados do lead são obrigatórios" });
     }
 
-    const proposal = await generatePitchProposal(lead, audit);
+    const proposal = await generatePitchProposal(lead, audit, language, publishedDemoUrl);
     res.json({ success: true, proposal, ...proposal });
   } catch (error: any) {
     console.error("Proposal pitch generation error:", error);
-    res.status(500).json({ success: false, error: error.message || "Erro ao gerar proposta comercial" });
+    res.status(500).json({ success: false, error: error.message || "Erro ao gerar rascunhos de abordagem" });
   }
 });
 
@@ -887,7 +1076,8 @@ app.get("/api/sms/twilio-status", (req: Request, res: Response) => {
     hasAccountSid: !!accountSid,
     hasAuthToken: !!authToken,
     fromNumber: fromPhone ? `${fromPhone.substring(0, 4)}***${fromPhone.substring(fromPhone.length - 4)}` : null,
-    provider: "Twilio SMS Cloud API"
+    provider: "Twilio SMS Cloud API",
+    carrierLookupSupported: false,
   });
 });
 
@@ -910,15 +1100,13 @@ app.post("/api/sms/send-twilio", async (req: Request, res: Response) => {
       });
     }
 
-    // Clean phone number to standard E.164 format
+    // Clean phone number to standard US E.164 format
     let cleanTo = to.trim();
     if (!cleanTo.startsWith('+')) {
       const digitsOnly = cleanTo.replace(/[^0-9]/g, '');
       if (digitsOnly.length === 10) {
         cleanTo = `+1${digitsOnly}`; // Default to US +1
       } else if (digitsOnly.length === 11 && digitsOnly.startsWith('1')) {
-        cleanTo = `+${digitsOnly}`;
-      } else if (digitsOnly.length >= 12 && digitsOnly.startsWith('55')) {
         cleanTo = `+${digitsOnly}`;
       } else {
         cleanTo = `+${digitsOnly}`;
@@ -954,15 +1142,62 @@ app.post("/api/sms/send-twilio", async (req: Request, res: Response) => {
 });
 
 // ----------------------------------------------------
+// API FALLBACK & ERROR MIDDLEWARE (Always JSON, never HTML)
+// ----------------------------------------------------
+app.use("/api", (req: Request, res: Response) => {
+  res.status(404).json({ success: false, error: `Rota de API não encontrada: ${req.method} ${req.originalUrl}` });
+});
+
+app.use((err: any, req: Request, res: Response, next: NextFunction) => {
+  if (req.path.startsWith("/api")) {
+    console.error("[API Middleware Error]", err);
+    res.status(err?.status || 500).json({
+      success: false,
+      error: err?.message || "Erro interno no servidor de API"
+    });
+    return;
+  }
+  next(err);
+});
+
+// ----------------------------------------------------
 // SERVER START & VITE MIDDLEWARE
 // ----------------------------------------------------
 async function startServer() {
+  const httpServer = http.createServer(app);
+
   if (process.env.NODE_ENV !== "production") {
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
+    let viteMiddleware: express.RequestHandler | null = null;
+    let viteInitError: Error | null = null;
+
+    const viteReadyPromise = createViteServer({
+      server: {
+        middlewareMode: true,
+        hmr: process.env.DISABLE_HMR === "true" ? false : { server: httpServer },
+      },
       appType: "spa",
+    })
+      .then((vite) => {
+        viteMiddleware = vite.middlewares;
+      })
+      .catch((err) => {
+        viteInitError = err instanceof Error ? err : new Error(String(err));
+        console.error("Failed to initialize Vite dev middleware:", err);
+      });
+
+    app.use(async (req: Request, res: Response, next: NextFunction) => {
+      if (req.path.startsWith("/api")) {
+        return next();
+      }
+      await viteReadyPromise;
+      if (viteInitError) {
+        return res.status(500).send("Falha ao inicializar servidor Vite.");
+      }
+      if (viteMiddleware) {
+        return viteMiddleware(req, res, next);
+      }
+      next();
     });
-    app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), "dist");
     app.use(express.static(distPath));
@@ -971,7 +1206,7 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
+  httpServer.listen(PORT, "0.0.0.0", () => {
     console.log(`🚀 Servidor rodando com sucesso em http://localhost:${PORT}`);
   });
 }
